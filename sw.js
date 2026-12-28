@@ -1,0 +1,20 @@
+// Abre al instante desde la copia local y se actualiza en segundo plano.
+const CACHE = 'presupuesto-v1';
+const FILES = ['./', 'app.css', 'app.js', 'figtree.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+self.addEventListener('install', e => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
+});
+self.addEventListener('activate', e => e.waitUntil(
+  caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('presupuesto-') && k !== CACHE).map(k => caches.delete(k)))).then(() => clients.claim())));
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
+  const key = e.request.mode === 'navigate' ? self.registration.scope : e.request.url;
+  const fresh = caches.open(CACHE).then(async c => {
+    const r = await fetch(key, { cache: 'no-cache' });
+    if (r.ok) await c.put(key, r.clone());
+    return r;
+  });
+  e.waitUntil(fresh.catch(() => {}));
+  e.respondWith(caches.open(CACHE).then(c => c.match(key)).then(hit => hit || fresh));
+});

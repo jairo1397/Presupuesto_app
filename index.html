@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="es-PE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi presupuesto</title>
+<meta name="description" content="Registro de ingresos y egresos con presupuesto mensual">
+<meta name="theme-color" content="#1b2747">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <button class="icon" id="prev" aria-label="Mes anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <h1 id="month" aria-live="polite"></h1>
+  <button class="icon" id="next" aria-label="Mes siguiente"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+</header>
+
+<main>
+  <p id="notice" class="notice" hidden></p>
+
+  <section data-view="resumen">
+    <div class="hero">
+      <p class="hero-label" id="balanceLabel"></p>
+      <p class="hero-num" id="balance"></p>
+      <p class="hero-sub" id="perDay"></p>
+      <dl>
+        <div><dt><i class="key in"></i>Ingresos</dt><dd id="totalIn"></dd></div>
+        <div><dt><i class="key out"></i>Egresos</dt><dd id="totalOut"></dd></div>
+      </dl>
+    </div>
+    <div class="cols">
+      <div class="card">
+        <h2>En qué se va tu dinero</h2>
+        <div id="cats"></div>
+      </div>
+      <div class="card">
+        <h2>Últimos 6 meses</h2>
+        <div class="legend"><span><i class="key in"></i>Ingresos</span><span><i class="key out"></i>Egresos</span></div>
+        <div id="trend" class="trend"></div>
+        <p id="trendTip" class="tip" aria-live="polite"></p>
+        <details><summary>Ver como tabla</summary><div id="trendTable"></div></details>
+      </div>
+    </div>
+  </section>
+
+  <section data-view="movimientos" hidden>
+    <div class="filters">
+      <input type="search" id="q" placeholder="Buscar por nota o categoría" aria-label="Buscar movimientos">
+      <select id="ftype" aria-label="Tipo de movimiento">
+        <option value="">Todos</option><option value="egreso">Egresos</option><option value="ingreso">Ingresos</option>
+      </select>
+    </div>
+    <div id="list"></div>
+  </section>
+
+  <section data-view="presupuesto" hidden>
+    <div class="card">
+      <h2>Límite mensual por categoría</h2>
+      <p class="hint">Se aplica a todos los meses. Déjalo vacío si no quieres un límite.</p>
+      <div id="limits"></div>
+      <p class="sum"><span>Total presupuestado</span><b id="limitTotal"></b></p>
+    </div>
+    <div class="card">
+      <h2>Categorías de ingreso</h2>
+      <div id="inCats"></div>
+    </div>
+    <form class="card" id="catForm">
+      <h2>Nueva categoría</h2>
+      <div class="row">
+        <input id="catName" maxlength="30" placeholder="Nombre" aria-label="Nombre de la categoría" required>
+        <select id="catType" aria-label="Tipo de categoría"><option value="egreso">Egreso</option><option value="ingreso">Ingreso</option></select>
+      </div>
+      <button class="btn">Agregar categoría</button>
+    </form>
+  </section>
+
+  <section data-view="ajustes" hidden>
+    <div class="card">
+      <h2>Copia de seguridad</h2>
+      <p class="hint">Tus datos se guardan solo en este dispositivo. Si borras los datos del navegador o cambias de celular, los recuperas con una copia.</p>
+      <p class="hint" id="lastBackup"></p>
+      <button class="btn primary" id="backup">Descargar copia</button>
+      <label class="btn">Restaurar copia<input type="file" id="restore" accept=".json,application/json"></label>
+      <button class="btn" id="csv">Exportar a Excel (CSV)</button>
+    </div>
+    <div class="card">
+      <h2>Registro rápido desde tu celular</h2>
+      <p class="hint">Instala la app, mantén presionado su ícono y arrastra «Egreso» o «Ingreso» a tu pantalla de inicio. También puedes usar estos enlaces en un widget:</p>
+      <div id="links"></div>
+      <button class="btn primary" id="install" hidden>Instalar la app</button>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <a href="#resumen"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>Resumen</a>
+  <a href="#movimientos"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Movimientos</a>
+  <button id="add" aria-label="Registrar movimiento"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <a href="#presupuesto"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v8l5.5 5.5"/></svg>Presupuesto</a>
+  <a href="#ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>Ajustes</a>
+</nav>
+
+<dialog id="sheet" aria-label="Registrar movimiento">
+  <form id="moveForm" novalidate>
+    <div class="seg" role="radiogroup" aria-label="Tipo">
+      <label><input type="radio" name="type" value="egreso"><span>Egreso</span></label>
+      <label><input type="radio" name="type" value="ingreso"><span>Ingreso</span></label>
+    </div>
+    <label class="amount"><span>S/</span><input id="amount" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Monto en soles" aria-describedby="amountErr" autofocus></label>
+    <p class="err" id="amountErr" role="alert"></p>
+    <div class="chips" id="chips" role="radiogroup" aria-label="Categoría"></div>
+    <div class="row">
+      <input id="note" maxlength="80" placeholder="Nota (opcional)" aria-label="Nota" autocomplete="off">
+      <input id="date" type="date" aria-label="Fecha" required>
+    </div>
+    <button class="btn primary" id="save"></button>
+    <div class="row">
+      <button type="button" class="btn danger" id="del">Eliminar</button>
+      <button type="button" class="btn" id="cancel">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden><span></span><button></button></div>
+<script src="app.js"></script>
+</body>
+</html>
