@@ -20,6 +20,7 @@
 
 <main>
   <p id="notice" class="notice" hidden></p>
+  <a id="cloudWarn" class="notice" href="#ajustes" hidden>Tus datos no se están sincronizando. Toca para revisar.</a>
 
   <section data-view="resumen">
     <div class="hero">
@@ -78,9 +79,15 @@
   </section>
 
   <section data-view="ajustes" hidden>
+    <div class="card" id="cloudCard" hidden>
+      <h2>Tu cuenta</h2>
+      <p class="hint" id="cloudText" aria-live="polite"></p>
+      <button class="btn primary" id="signIn">Entrar con Google</button>
+      <button class="btn" id="signOut">Cerrar sesión</button>
+    </div>
     <div class="card">
       <h2>Copia de seguridad</h2>
-      <p class="hint">Tus datos se guardan solo en este dispositivo. Si borras los datos del navegador o cambias de celular, los recuperas con una copia.</p>
+      <p class="hint" id="localHint">Tus datos se guardan solo en este dispositivo. Si borras los datos del navegador o cambias de celular, los recuperas con una copia.</p>
       <p class="hint" id="lastBackup"></p>
       <button class="btn primary" id="backup">Descargar copia</button>
       <label class="btn">Restaurar copia<input type="file" id="restore" accept=".json,application/json"></label>

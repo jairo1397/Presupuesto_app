@@ -1,6 +1,6 @@
 # Mi presupuesto
 
-Aplicación web para registrar ingresos y egresos y controlar el presupuesto del mes. Son archivos estáticos, sin dependencias ni compilación, y funciona sin conexión.
+Aplicación web para registrar ingresos y egresos y controlar el presupuesto del mes. Son archivos estáticos, sin compilación, y funciona sin conexión.
 
 ## Publicar en GitHub Pages
 
@@ -11,7 +11,18 @@ El repositorio solo contiene la aplicación. Tus movimientos nunca se suben a Gi
 
 ## Dónde están los datos
 
-En el almacenamiento del navegador de cada dispositivo. No se sincronizan entre dispositivos. En **Ajustes** puedes descargar una copia y restaurarla en otro celular.
+Primero en el almacenamiento del navegador, para que la app abra al instante y funcione sin internet. Si Firebase está configurado y entras con tu cuenta de Google, se sincronizan con Firestore (`cloud.js`).
+
+## Configurar Firebase
+
+1. Crea un proyecto en <https://console.firebase.google.com> con el plan gratuito.
+2. En **Authentication > Método de acceso**, activa **Google**.
+3. En **Firestore**, crea la base de datos en modo de producción.
+4. En **Firestore > Reglas**, pega `firestore.rules` con tu correo en lugar de `TU_CORREO@gmail.com` y publica. No subas tu correo al repositorio.
+5. Registra una app web y copia su `firebaseConfig` en `firebase-config.js`.
+6. En **Authentication > Configuración > Dominios autorizados**, agrega `USUARIO.github.io`.
+
+`firebaseConfig` puede ser público: el acceso lo deciden las reglas. La carpeta `vendor` contiene el SDK web de Firebase 13.5.1 (licencia Apache 2.0), con las importaciones cambiadas a rutas locales.
 
 ## Enlaces de registro rápido
 

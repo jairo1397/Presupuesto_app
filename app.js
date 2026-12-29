@@ -43,7 +43,7 @@ function parseMoney(text) {
 
 /* ---------- Datos ---------- */
 const defaults = () => ({
-  moves: [], lastBackup: null,
+  moves: [], lastBackup: null, uid: null, pending: {},
   cats: [
     ...['Comida', 'Transporte', 'Casa', 'Servicios', 'Salud', 'Compras', 'Salidas', 'Otros'].map(name => ({ id: fold(name), name, type: 'egreso', limit: null })),
     ...['Sueldo', 'Trabajo extra', 'Otros ingresos'].map(name => ({ id: fold(name).replace(/ /g, '-'), name, type: 'ingreso', limit: null })),
@@ -51,15 +51,17 @@ const defaults = () => ({
 });
 const isType = t => t === 'egreso' || t === 'ingreso';
 const isDay = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && isoDay(parseDay(s)) === s;
+const okId = s => typeof s === 'string' && /^[^/]{1,60}$/.test(s);
 const okCents = c => Number.isInteger(c) && c > 0;
 
 function clean(raw) {
   if (!raw || !Array.isArray(raw.moves) || !Array.isArray(raw.cats)) return null;
-  const cats = raw.cats.filter(c => c && typeof c.id === 'string' && typeof c.name === 'string' && isType(c.type))
+  const cats = raw.cats.filter(c => c && okId(c.id) && typeof c.name === 'string' && isType(c.type))
     .map(c => ({ id: c.id, name: c.name.slice(0, 30), type: c.type, limit: okCents(c.limit) ? c.limit : null, ...(c.hidden ? { hidden: true } : {}) }));
-  const moves = raw.moves.filter(m => m && typeof m.id === 'string' && isType(m.type) && okCents(m.cents) && isDay(m.date) && typeof m.cat === 'string')
+  const moves = raw.moves.filter(m => m && okId(m.id) && isType(m.type) && okCents(m.cents) && isDay(m.date) && typeof m.cat === 'string')
     .map(m => ({ id: m.id, type: m.type, cents: m.cents, cat: m.cat, note: String(m.note || '').slice(0, 80), date: m.date, created: Number(m.created) || 0 }));
-  return { moves, cats, lastBackup: Number(raw.lastBackup) || null };
+  const pending = Object.fromEntries(Object.entries(raw.pending || {}).filter(([k, v]) => /^[^/]+\/[^/]+$/.test(k) && typeof v === 'string'));
+  return { moves, cats, lastBackup: Number(raw.lastBackup) || null, uid: typeof raw.uid === 'string' ? raw.uid : null, pending };
 }
 
 let memoryOnly = false;
@@ -73,15 +75,92 @@ function load() {
 }
 let db = load();
 
+// Cada dato tiene una clave "documento/id" que indica dónde se guarda en Firestore.
+const moveKey = m => `${m.date.slice(0, 7)}/${m.id}`;
+const catKey = c => `categorias/${c.id}`;
+const index = d => new Map([...d.moves.map(m => [moveKey(m), m]), ...d.cats.map((c, order) => [catKey(c), { ...c, order }])]);
+function mark(d, keys) { for (const k of keys) d.pending[k] = uid(); }
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); return true; }
+  catch { memoryOnly = true; return false; }
+}
 // Relee antes de cambiar, por si la app está abierta en otra pestaña.
-function change(fn) {
+function change(fn, { draw = true } = {}) {
   if (!memoryOnly) db = load();
+  const before = new Map([...index(db)].map(([k, v]) => [k, JSON.stringify(v)]));
   fn(db);
-  let saved = true;
-  try { localStorage.setItem(KEY, JSON.stringify(db)); }
-  catch { saved = false; memoryOnly = true; }
-  render();
+  if (db.uid) {
+    const after = index(db);
+    mark(db, [...after].filter(([k, v]) => before.get(k) !== JSON.stringify(v)).map(([k]) => k));
+    mark(db, [...before.keys()].filter(k => !after.has(k)));
+  }
+  const saved = save();
+  if (draw) render();
+  cloud?.sync();
   return saved;
+}
+
+/* ---------- Nube (ver cloud.js) ---------- */
+let cloud = null;
+let status = { state: 'off', user: null, ready: false };
+const byOrder = list => [...list].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+// No redibuja mientras se escribe un límite, para no borrar lo que se está tecleando.
+const refresh = () => { if (!document.activeElement?.closest('#limits')) render(); };
+const bridge = {
+  db: () => { if (!memoryOnly) db = load(); return db; },
+  toast: (...a) => toast(...a),
+  status(s) { status = { ...status, ...s }; renderCloud(); },
+  valueFor(key) {
+    const v = index(db).get(key);
+    if (!v) return null;
+    const { id, ...rest } = v;
+    // Los campos vacíos se escriben de forma explícita: la escritura combina campos y no quita los que faltan.
+    return key.startsWith('categorias/') ? { ...rest, hidden: Boolean(rest.hidden) } : rest;
+  },
+  // Primera vez con esta cuenta: se junta lo del dispositivo con lo que ya hay en la nube.
+  link(user, remote) {
+    this.db();
+    const cloudData = clean(remote), known = new Set([...cloudData.moves, ...cloudData.cats].map(x => x.id));
+    db.uid = user;
+    db.pending = {};
+    mark(db, db.moves.filter(m => !known.has(m.id)).map(moveKey));
+    mark(db, db.cats.filter(c => { const r = cloudData.cats.find(x => x.id === c.id); return !r || (!r.limit && c.limit); }).map(catKey));
+    save();
+  },
+  acknowledge(sent) {
+    this.db();
+    for (const [k, v] of Object.entries(sent)) if (db.pending[k] === v) delete db.pending[k];
+    save();
+  },
+  // Lo del servidor manda, salvo lo que cambió aquí y todavía no se envía.
+  receive(remote) {
+    this.db();
+    const data = clean({ ...remote, cats: byOrder(remote.cats) }), local = index(db);
+    const merged = index(data);
+    for (const k of Object.keys(db.pending)) if (local.has(k)) merged.set(k, local.get(k)); else merged.delete(k);
+    const next = [...merged];
+    db.moves = next.filter(([k]) => !k.startsWith('categorias/')).map(([, m]) => m);
+    const cats = byOrder(next.filter(([k]) => k.startsWith('categorias/')).map(([, c]) => c)).map(({ order, ...c }) => c);
+    if (cats.length) db.cats = cats;
+    save();
+    refresh();
+  },
+  reset() { db = defaults(); save(); render(); },
+};
+function renderCloud() {
+  const n = Object.keys(db.pending).length;
+  $('cloudCard').hidden = !cloud;
+  $('localHint').hidden = Boolean(status.user);
+  $('signIn').hidden = Boolean(status.user) || !status.ready;
+  $('signOut').hidden = !status.user;
+  $('cloudText').textContent = !status.ready ? 'Conectando…'
+    : !status.user ? (db.uid ? 'Tu sesión se cerró. Entra de nuevo para seguir sincronizando.' : 'Entra con tu cuenta de Google para guardar tus datos en la nube y verlos en otros dispositivos.')
+    : `Conectado como ${status.user.email}. ` + (status.state === 'syncing' ? 'Sincronizando…'
+      : status.state === 'ok' && !n ? 'Todo está guardado en tu cuenta.'
+      : status.state === 'error' ? status.message
+      : 'Sin conexión. Tus cambios se enviarán cuando vuelva el internet.');
+  $('cloudWarn').hidden = !(cloud && status.ready && ((db.uid && !status.user) || status.state === 'error'));
 }
 
 /* ---------- Estado de la vista ---------- */
@@ -180,7 +259,7 @@ function renderBudget() {
       if (text && !cents) { e.target.value = c.limit ? plain(c.limit) : ''; return toast('Escribe un monto mayor que cero.'); }
       // Solo se actualiza el total, para no perder el foco al pasar al siguiente campo.
       c.limit = cents; e.target.value = cents ? plain(cents) : '';
-      const d = load(); if (!memoryOnly) { const t = d.cats.find(x => x.id === c.id); if (t) t.limit = cents; db = d; try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { memoryOnly = true; } }
+      change(d => { const t = d.cats.find(x => x.id === c.id); if (t) t.limit = cents; }, { draw: false });
       limitTotal();
     } }), removeBtn(c))));
   $('inCats').replaceChildren(...show('ingreso').map(c => h('div', { className: 'lim nolimit' }, h('span', {}, c.name), removeBtn(c))));
@@ -189,6 +268,7 @@ function renderBudget() {
 const limitTotal = () => { $('limitTotal').textContent = money(db.cats.reduce((t, c) => t + (c.type === 'egreso' && !c.hidden && c.limit || 0), 0)); };
 
 function renderSettings() {
+  renderCloud();
   $('lastBackup').textContent = db.lastBackup ? `Última copia: ${new Date(db.lastBackup).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Todavía no has descargado ninguna copia.';
   const base = location.origin + location.pathname;
   $('links').replaceChildren(...['egreso', 'ingreso'].map(t => { const url = `${base}?registrar=${t}`; return h('div', { className: 'link' },
@@ -268,9 +348,11 @@ function download(name, type, text) {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
+$('signIn').addEventListener('click', () => cloud.signIn());
+$('signOut').addEventListener('click', () => cloud.signOut());
 $('backup').addEventListener('click', () => {
   change(d => { d.lastBackup = Date.now(); });
-  download(`presupuesto-${today()}.json`, 'application/json', JSON.stringify(db, null, 1));
+  download(`presupuesto-${today()}.json`, 'application/json', JSON.stringify({ moves: db.moves, cats: db.cats }, null, 1));
 });
 $('csv').addEventListener('click', () => {
   if (!db.moves.length) return toast('Todavía no hay movimientos para exportar.');
@@ -335,4 +417,6 @@ $('install').addEventListener('click', () => { installEvent.prompt(); $('install
 
 render();
 openFromLink();
+// Se carga después de mostrar la app, para que abra al instante aunque no haya internet.
+if (location.protocol.startsWith('http')) import('./cloud.js').then(m => { cloud = m.start(bridge); renderCloud(); }).catch(e => console.warn('Nube:', e));
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
