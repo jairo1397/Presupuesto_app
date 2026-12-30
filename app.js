@@ -151,6 +151,10 @@ const bridge = {
 function renderCloud() {
   const n = Object.keys(db.pending).length;
   $('cloudCard').hidden = !cloud;
+  $('widgetCard').hidden = !cloud || !/Android/i.test(navigator.userAgent);
+  $('linkWidget').hidden = !status.user;
+  $('widgetText').textContent = status.user ? 'Instala la app Registro rápido en este celular y conéctala con tu cuenta. Lo que registres en el widget aparecerá aquí.'
+    : 'Entra con tu cuenta de Google para conectar el widget de tu celular.';
   $('localHint').hidden = Boolean(status.user);
   $('signIn').hidden = Boolean(status.user) || !status.ready;
   $('signOut').hidden = !status.user;
@@ -335,6 +339,10 @@ $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) $('shee
 // Solo rellenan el formulario; guardar siempre requiere tocar el botón.
 function openFromLink() {
   const p = new URLSearchParams(location.search), type = p.get('registrar');
+  if (p.get('widget') === 'falta') {
+    toast('Primero instala la app Registro rápido en este celular.');
+    history.replaceState(null, '', location.pathname + location.hash);
+  }
   if (!isType(type)) return;
   const cat = p.get('categoria') && db.cats.find(c => c.type === type && !c.hidden && [c.id, fold(c.name)].includes(fold(p.get('categoria'))));
   openSheet({ type, cents: parseMoney(p.get('monto') || ''), cat: cat?.id, note: (p.get('nota') || '').slice(0, 80) });
@@ -350,6 +358,13 @@ function download(name, type, text) {
 }
 $('signIn').addEventListener('click', () => cloud.signIn());
 $('signOut').addEventListener('click', () => cloud.signOut());
+// El enlace va dirigido solo a la app del widget (package), para que ninguna otra pueda recibir la llave de la cuenta.
+$('linkWidget').addEventListener('click', () => {
+  const k = cloud.widgetKey();
+  if (!k) return toast('Entra con tu cuenta de Google primero.');
+  const base = location.origin + location.pathname, e = encodeURIComponent;
+  location.href = `intent://conectar#Intent;scheme=mipresupuesto;package=pe.mipresupuesto.widget;S.k=${e(k.apiKey)};S.p=${e(k.projectId)};S.t=${e(k.token)};S.w=${e(base)};S.browser_fallback_url=${e(base + '?widget=falta#ajustes')};end`;
+});
 $('backup').addEventListener('click', () => {
   change(d => { d.lastBackup = Date.now(); });
   download(`presupuesto-${today()}.json`, 'application/json', JSON.stringify({ moves: db.moves, cats: db.cats }, null, 1));

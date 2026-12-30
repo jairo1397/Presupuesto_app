@@ -109,6 +109,8 @@ export function start(app) {
 
   return {
     sync: quietSync,
+    // Con esto el widget de Android guarda en la misma cuenta, sin otro inicio de sesión.
+    widgetKey: () => auth.currentUser && { apiKey: firebaseConfig.apiKey, projectId: firebaseConfig.projectId, token: auth.currentUser.refreshToken },
     async signIn() {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });

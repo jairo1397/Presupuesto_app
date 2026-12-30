@@ -24,6 +24,10 @@ Primero en el almacenamiento del navegador, para que la app abra al instante y f
 
 `firebaseConfig` puede ser público: el acceso lo deciden las reglas. La carpeta `vendor` contiene el SDK web de Firebase 13.5.1 (licencia Apache 2.0), con las importaciones cambiadas a rutas locales.
 
+## Widget de Android
+
+La app Registro rápido (código aparte) agrega un widget que guarda directo en Firestore. Se conecta desde **Ajustes > Conectar widget**, que le pasa la sesión de Firebase de este usuario. El widget sigue conectado aunque cierres sesión en la web: se desconecta desde su propia pantalla.
+
 ## Enlaces de registro rápido
 
 | Parámetro | Ejemplo |
