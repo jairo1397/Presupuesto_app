@@ -1,5 +1,5 @@
 // Abre al instante desde la copia local y se actualiza en segundo plano.
-const CACHE = 'presupuesto-v4';
+const CACHE = 'presupuesto-v5';
 const FILES = ['./', 'app.css', 'app.js', 'cloud.js', 'firebase-config.js',
   'vendor/firebase-app.js', 'vendor/firebase-auth.js', 'vendor/firebase-firestore-lite.js', 'figtree.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {
@@ -10,6 +10,8 @@ self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('presupuesto-') && k !== CACHE).map(k => caches.delete(k)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
+  // El widget se descarga siempre desde la red, para no entregar una versión antigua.
+  if (new URL(e.request.url).pathname.includes('/descargas/')) return;
   const key = e.request.mode === 'navigate' ? self.registration.scope : e.request.url;
   const fresh = caches.open(CACHE).then(async c => {
     const r = await fetch(key, { cache: 'no-cache' });

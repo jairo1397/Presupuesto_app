@@ -85,10 +85,23 @@
       <button class="btn primary" id="signIn">Entrar con Google</button>
       <button class="btn" id="signOut">Cerrar sesión</button>
     </div>
-    <div class="card" id="widgetCard" hidden>
-      <h2>Widget de registro rápido</h2>
-      <p class="hint" id="widgetText"></p>
-      <button class="btn primary" id="linkWidget">Conectar widget</button>
+    <div class="card" id="installCard">
+      <h2>Instalar como aplicación</h2>
+      <p class="hint" id="installText"></p>
+      <button class="btn primary" id="install">Instalar la app</button>
+    </div>
+    <div class="card" id="widgetCard">
+      <h2>Widget para tu pantalla de inicio</h2>
+      <p class="hint" id="widgetText">Registra ingresos y egresos sin abrir la app. Lo que anotes en el widget aparecerá aquí.</p>
+      <div id="widgetSteps">
+        <a class="btn primary" id="getWidget" href="descargas/registro-rapido.apk" download>Descargar widget</a>
+        <ol class="steps">
+          <li>Abre el archivo descargado y toca <b>Instalar</b>. Si Android lo pide, permite instalar apps desde tu navegador.</li>
+          <li>Abre <b>Registro rápido</b> y toca <b>Poner el widget en mi pantalla</b>.</li>
+          <li id="linkStep"></li>
+        </ol>
+        <button class="btn" id="linkWidget">Conectar widget</button>
+      </div>
     </div>
     <div class="card">
       <h2>Copia de seguridad</h2>
@@ -99,10 +112,9 @@
       <button class="btn" id="csv">Exportar a Excel (CSV)</button>
     </div>
     <div class="card">
-      <h2>Registro rápido desde tu celular</h2>
-      <p class="hint">Instala la app, mantén presionado su ícono y arrastra «Egreso» o «Ingreso» a tu pantalla de inicio. También puedes usar estos enlaces en un widget:</p>
+      <h2>Enlaces de registro rápido</h2>
+      <p class="hint">Abren el formulario listo para escribir el monto. Si instalaste la app, también puedes mantener presionado su ícono y arrastrar «Egreso» o «Ingreso» a tu pantalla de inicio.</p>
       <div id="links"></div>
-      <button class="btn primary" id="install" hidden>Instalar la app</button>
     </div>
   </section>
 </main>

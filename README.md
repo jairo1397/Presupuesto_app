@@ -28,6 +28,8 @@ Primero en el almacenamiento del navegador, para que la app abra al instante y f
 
 La app Registro rápido (código aparte) agrega un widget que guarda directo en Firestore. Se conecta desde **Ajustes > Conectar widget**, que le pasa la sesión de Firebase de este usuario. El widget sigue conectado aunque cierres sesión en la web: se desconecta desde su propia pantalla.
 
+El APK se descarga desde **Ajustes > Descargar widget** (`descargas/registro-rapido.apk`). Para publicar una versión nueva, reemplaza ese archivo por uno firmado con la misma llave.
+
 ## Enlaces de registro rápido
 
 | Parámetro | Ejemplo |

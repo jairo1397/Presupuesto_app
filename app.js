@@ -151,10 +151,8 @@ const bridge = {
 function renderCloud() {
   const n = Object.keys(db.pending).length;
   $('cloudCard').hidden = !cloud;
-  $('widgetCard').hidden = !cloud || !/Android/i.test(navigator.userAgent);
   $('linkWidget').hidden = !status.user;
-  $('widgetText').textContent = status.user ? 'Instala la app Registro rápido en este celular y conéctala con tu cuenta. Lo que registres en el widget aparecerá aquí.'
-    : 'Entra con tu cuenta de Google para conectar el widget de tu celular.';
+  $('linkStep').textContent = status.user ? 'Vuelve aquí y toca «Conectar widget» para guardar en tu cuenta.' : 'Entra aquí con tu cuenta de Google y toca «Conectar widget».';
   $('localHint').hidden = Boolean(status.user);
   $('signIn').hidden = Boolean(status.user) || !status.ready;
   $('signOut').hidden = !status.user;
@@ -426,9 +424,26 @@ document.addEventListener('visibilitychange', () => {
   if (month === day.slice(0, 7)) month = today().slice(0, 7);
   day = today(); render();
 });
-let installEvent;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; $('install').hidden = false; });
-$('install').addEventListener('click', () => { installEvent.prompt(); $('install').hidden = true; });
+// Chrome avisa con beforeinstallprompt cuando puede instalar. Si no avisa, se explica cómo hacerlo desde el menú.
+const isAndroid = /Android/i.test(navigator.userAgent), isApple = /iPhone|iPad/i.test(navigator.userAgent);
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let installEvent = null;
+function renderInstall(text) {
+  $('install').hidden = installed();
+  $('installText').textContent = text || (installed() ? 'Ya la estás usando como aplicación.' : 'Tendrá su propio ícono, se abrirá a pantalla completa y funcionará sin internet.');
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; });
+addEventListener('appinstalled', () => { installEvent = null; renderInstall('Listo. Busca el ícono de Presupuesto en tu celular.'); $('install').hidden = true; });
+$('install').addEventListener('click', async () => {
+  if (installEvent) { const e = installEvent; installEvent = null; await e.prompt(); return; }
+  renderInstall(isApple ? 'En Safari, toca Compartir y luego «Agregar a inicio».'
+    : 'Abre el menú ⋮ de Chrome y toca «Agregar a la pantalla principal» o «Instalar app». Si no aparece, es posible que ya la tengas instalada.');
+});
+renderInstall();
+if (!isAndroid) {
+  $('widgetSteps').hidden = true;
+  $('widgetText').textContent = 'El widget es para celulares Android. Abre esta página en tu celular para descargarlo.';
+}
 
 render();
 openFromLink();
