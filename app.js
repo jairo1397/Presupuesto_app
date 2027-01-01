@@ -98,7 +98,7 @@ function save() {
   catch { memoryOnly = true; return false; }
 }
 // Relee antes de cambiar, por si la app está abierta en otra pestaña.
-function change(fn, { draw = true } = {}) {
+function change(fn) {
   if (!memoryOnly) db = load();
   const before = new Map([...index(db)].map(([k, v]) => [k, JSON.stringify(v)]));
   fn(db);
@@ -108,7 +108,7 @@ function change(fn, { draw = true } = {}) {
     mark(db, [...before.keys()].filter(k => !after.has(k)));
   }
   const saved = save();
-  if (draw) render();
+  render();
   cloud?.sync();
   return saved;
 }
@@ -117,8 +117,6 @@ function change(fn, { draw = true } = {}) {
 let cloud = null;
 let status = { state: 'off', user: null, ready: false };
 const byOrder = list => [...list].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-// No redibuja mientras se escribe un límite, para no borrar lo que se está tecleando.
-const refresh = () => { if (!document.activeElement?.closest('#goals input')) render(); };
 const bridge = {
   db: () => { if (!memoryOnly) db = load(); return db; },
   toast: (...a) => toast(...a),
@@ -157,7 +155,7 @@ const bridge = {
     if (cats.length) db.cats = cats;
     mark(db, addSavingCats().map(catKey));
     save();
-    refresh();
+    render();
   },
   reset() { db = defaults(); save(); render(); },
 };
@@ -175,15 +173,60 @@ function renderCloud() {
       : status.state === 'ok' && !n ? 'Todo está guardado en tu cuenta.'
       : status.state === 'error' ? status.message
       : 'Sin conexión. Tus cambios se enviarán cuando vuelva el internet.');
+  const state = !status.user ? ['Conectar cuenta', 'user-round', 'off'] : status.state === 'syncing' ? ['Sincronizando', 'refresh-cw', 'busy']
+    : status.state === 'ok' && !n ? ['Sincronizado', 'refresh-cw', 'ok'] : status.state === 'error' ? ['Sin sincronizar', 'triangle-alert', 'warn'] : ['Sin conexión', 'cloud-off', 'warn'];
+  $('sync').hidden = !cloud || !status.ready;
+  $('sync').className = 'sync ' + state[2];
+  $('sync').replaceChildren(icon(state[1]), h('span', {}, state[0]));
+  const email = status.user?.email, face = email ? h('span', {}, email[0].toUpperCase()) : icon('settings');
+  if (status.user?.photo !== $('gear').dataset.photo || !$('gear').firstChild || !status.user?.photo) {
+    $('gear').dataset.photo = status.user?.photo || '';
+    // Si la foto de Google no carga (sin internet), queda la inicial.
+    $('gear').replaceChildren(status.user?.photo ? h('img', { src: status.user.photo, alt: '', referrerPolicy: 'no-referrer', onerror: e => e.target.replaceWith(face) }) : face);
+  }
   $('cloudWarn').hidden = !(cloud && status.ready && ((db.uid && !status.user) || status.state === 'error'));
 }
 
+/* ---------- Íconos y colores ---------- */
+// El contenido de ICONS es fijo (iconos.js); nunca incluye texto de la persona.
+const fillIcon = (svg, name) => { svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.innerHTML = ICONS[name]; return svg; };
+const SVG = 'http://www.w3.org/2000/svg';
+const icon = name => fillIcon(document.createElementNS(SVG, 'svg'), name);
+document.querySelectorAll('svg[data-i]').forEach(s => fillIcon(s, s.dataset.i));
+
+// Se busca primero en la nota ("Claro móvil") y luego en la categoría.
+const WORDS = [
+  ['smartphone', /\b(celular|movil|telefono|claro|entel|movistar|bitel|recarga)/], ['router', /\b(internet|wifi|fibra|win)\b/], ['tv', /\b(netflix|spotify|cable|streaming|disney|hbo)/],
+  ['fuel', /\b(gasolina|combustible|grifo)/], ['pill', /\b(farmacia|medicina|pastilla|jabon|crema)/], ['paw-print', /\b(mascota|perro|gato|veterinari)/],
+  ['graduation-cap', /\b(educacion|estudio|curso|universidad|colegio|libro)/], ['plane', /\b(viaje|vacacion|vuelo|pasaje aereo)/], ['gift', /\b(regalo|cumple|navidad)/],
+  ['dumbbell', /\b(gym|gimnasio|deporte)/], ['shirt', /\b(ropa|zapat|polo)/], ['baby', /\b(bebe|hijo|hija)/], ['credit-card', /\b(tarjeta|prestamo|deuda|credito|banco)/],
+  ['utensils', /\b(comida|almuerzo|cena|desayuno|menu|mercado|restaurante)/], ['car', /\b(transporte|taxi|uber|bus|pasaje|auto)/], ['house', /\b(casa|alquiler|vivienda|hogar)/],
+  ['zap', /\b(servicio|luz|agua|gas)/], ['heart-pulse', /\b(salud|medico|doctor|dentista|clinica)/], ['shopping-bag', /\b(compra|tienda)/], ['martini', /\b(salida|fiesta|cine|bar)\w*/],
+  ['banknote', /\b(sueldo|salario|nomina|quincena)/], ['briefcase', /\b(trabajo|freelance|cachuelo)/], ['shield-alert', /\bemergencia/], ['ellipsis', /^otros?$/],
+];
+const wordIcon = text => WORDS.find(([, re]) => re.test(fold(text)))?.[0];
+const PALETTE = ['#4674e8', '#d64f93', '#1fa877', '#cc8a14', '#8b5cf6', '#1f9fc4'];
+const COLORS = { casa: '#f0654f', servicios: '#1f9fc4', salud: '#8b5cf6', comida: '#cc8a14', transporte: '#4674e8', compras: '#d64f93', salidas: '#1fa877', otros: '#7c89a3' };
+function look(id) {
+  const c = db.cats.find(x => x.id === id), type = c?.type;
+  const fallback = type === 'ahorro' ? 'piggy-bank' : type === 'ingreso' ? 'coins' : 'tag';
+  const own = db.cats.filter(x => x.type === 'egreso' && !COLORS[x.id]).findIndex(x => x.id === id);
+  return { icon: wordIcon(c?.name || '') || fallback, color: type === 'ahorro' ? 'var(--sav)' : type === 'ingreso' ? 'var(--in)' : COLORS[id] || PALETTE[Math.max(0, own) % PALETTE.length] };
+}
+const disc = (name, color) => h('span', { className: 'disc', style: `--c:${color}` }, icon(name));
+
 /* ---------- Estado de la vista ---------- */
 let month = today().slice(0, 7);
+let range = 'mes';
 let picked = null;
 let editing = null;
+const expanded = { cats: false, year: false, saved: false };
 const views = ['resumen', 'movimientos', 'ahorros', 'presupuesto', 'ajustes'];
+const TITLES = { resumen: 'Resumen', movimientos: 'Movimientos', ahorros: 'Ahorros', presupuesto: 'Presupuesto', ajustes: 'Ajustes' };
+const currentView = () => views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'resumen';
+const isYearly = () => currentView() === 'resumen' && range === 'anual';
 const catName = id => db.cats.find(c => c.id === id)?.name || 'Sin categoría';
+const show = t => db.cats.filter(c => c.type === t && !c.hidden);
 const sum = (list, type) => list.reduce((t, m) => t + (m.type === type ? m.cents : 0), 0);
 const netSaved = list => sum(list, 'ahorro') - sum(list, 'retiro');
 // Ahorrar cuenta como egreso y retirar del ahorro como ingreso; cada uno se muestra también por separado.
@@ -195,58 +238,111 @@ const net = list => { const t = totals(list); return t.inc - t.out; };
 const savedIn = id => netSaved(db.moves.filter(m => m.cat === id));
 const inMonth = ym => db.moves.filter(m => m.date.startsWith(ym));
 const monthName = (ym, opt = { month: 'long', year: 'numeric' }) => parseDay(ym).toLocaleDateString('es-PE', opt);
+const shortMonth = ym => monthName(ym, { month: 'short' }).replace('.', '');
+const daysLeft = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1; };
+const byCat = (list, type) => {
+  const t = {};
+  for (const m of list) if (m.type === type) t[m.cat] = (t[m.cat] || 0) + m.cents;
+  return t;
+};
+function moreButton(id, key, total, limit, draw) {
+  $(id).hidden = total <= limit;
+  $(id).textContent = expanded[key] ? 'Ver menos' : 'Ver todo';
+  $(id).setAttribute('aria-expanded', expanded[key]);
+  $(id).onclick = () => { expanded[key] = !expanded[key]; draw(); };
+  return expanded[key] ? total : limit;
+}
 
 function render() {
-  const view = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'resumen';
+  const view = currentView(), monthly = ['resumen', 'movimientos', 'presupuesto'].includes(view);
   document.querySelectorAll('[data-view]').forEach(s => { s.hidden = s.dataset.view !== view; });
   document.querySelectorAll('nav a, #gear').forEach(a => a.hash === '#' + view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  const monthly = ['resumen', 'movimientos', 'presupuesto'].includes(view);
-  $('prev').style.visibility = $('next').style.visibility = monthly ? '' : 'hidden';
-  $('month').textContent = monthly ? monthName(month) : { ahorros: 'Ahorros', ajustes: 'Ajustes' }[view];
+  $('title').textContent = TITLES[view];
+  $('subtitle').hidden = view !== 'ahorros';
+  $('range').hidden = view !== 'resumen';
+  $('subbar').hidden = !monthly;
+  $('month').replaceChildren(h('span', {}, isYearly() ? month.slice(0, 4) : monthName(month)), icon('chevron-down'));
   $('notice').hidden = !memoryOnly;
   $('notice').textContent = 'Este navegador no permite guardar datos aquí. Puedes probar la app, pero lo que registres se perderá al cerrarla.';
+  renderCloud();
   ({ resumen: renderSummary, movimientos: renderList, ahorros: renderSavings, presupuesto: renderBudget, ajustes: renderSettings })[view]();
 }
 
 function renderSummary() {
-  const list = inMonth(month), { inc, out, sav, back } = totals(list), bal = inc - out;
+  $('monthly').hidden = range !== 'mes';
+  $('yearly').hidden = range !== 'anual';
+  if (range === 'anual') return renderYear();
+  const list = inMonth(month), { inc, out, spent, sav, back } = totals(list), bal = inc - out;
   const now = month === today().slice(0, 7);
-  $('balanceLabel').textContent = bal < 0 ? (sav > 0 ? 'Gastaste y ahorraste más de lo que ingresó' : 'Gastaste más de lo que ingresó') : now ? 'Te queda este mes' : 'Saldo del mes';
+  $('balanceLabel').textContent = bal < 0 ? (sav > 0 ? 'Gastaste y ahorraste más de lo que ingresó' : 'Gastaste más de lo que ingresó') : now ? 'Saldo disponible' : 'Saldo del mes';
   $('balance').textContent = money(bal);
   $('totalIn').textContent = money(inc);
-  $('totalOut').textContent = money(out);
-  $('splitOut').hidden = !sav;
-  $('totalSpent').textContent = money(out - sav);
+  $('totalSpent').textContent = money(spent);
   $('totalSav').textContent = money(sav);
-  $('splitIn').hidden = !back;
-  $('totalBack').textContent = money(back);
-  const d = new Date(), end = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), left = end - d.getDate() + 1;
-  $('perDay').textContent = !list.length ? 'Toca + para registrar tu primer movimiento del mes.'
-    : now && bal > 0 ? (left > 1 ? `Te alcanza para ${money(Math.floor(bal / left))} por día hasta el ${end}.` : 'Hoy es el último día del mes.') : '';
+  const notes = [sav && `Egresos en total: ${money(out)}, con tu ahorro incluido.`, back && `Tus ingresos incluyen ${money(back)} que retiraste de tus ahorros.`].filter(Boolean);
+  $('totalsNote').hidden = !notes.length;
+  $('totalsNote').textContent = notes.join(' ');
+  const left = daysLeft();
+  $('perDay').hidden = Boolean(list.length) && !(now && bal > 0);
+  $('perDay').className = 'hero-sub' + (list.length ? ' chip' : '');
+  $('perDay').replaceChildren(...(!list.length ? ['Toca + para registrar tu primer movimiento del mes.']
+    : [h('b', {}, `${money(Math.floor(bal / left))}/día`), icon('calendar'), left > 1 ? `por ${left} días` : 'último día del mes']));
 
   const overs = overLimit(month);
   $('overAlert').hidden = !overs.length;
   $('overAlert').textContent = overs.length === 1 ? `⚠ Te pasaste por ${money(overs[0].by)} de tu límite en ${overs[0].name}.`
     : `⚠ Te pasaste de tu límite en ${overs.length} categorías: ${overs.map(c => c.name).join(', ')}.`;
 
-  const spent = {};
-  for (const m of list) if (m.type === 'egreso' || m.type === 'ahorro') spent[m.cat] = (spent[m.cat] || 0) + m.cents;
-  const ids = new Set(Object.keys(spent));
-  db.cats.forEach(c => { if (c.type === 'egreso' && c.limit && !c.hidden) ids.add(c.id); });
-  const savingIds = new Set(list.filter(m => m.type === 'ahorro').map(m => m.cat));
-  // Los ahorros van al final y sin límite: su limit es una meta, no un tope.
-  const rows = [...ids].map(id => ({ id, cents: spent[id] || 0, saving: savingIds.has(id), limit: savingIds.has(id) ? null : db.cats.find(c => c.id === id)?.limit }))
-    .sort((a, b) => a.saving - b.saving || b.cents - a.cents);
-  $('cats').replaceChildren(...(rows.length ? rows.map(r => {
-    const base = r.limit || out, pct = base ? Math.round(r.cents / base * 100) : 0, over = r.limit && r.cents > r.limit;
-    const text = !r.limit ? `${pct}% de tus egresos` : over ? `⚠ Te pasaste por ${money(r.cents - r.limit)} de un límite de ${money(r.limit)}` : `Te quedan ${money(r.limit - r.cents)} de ${money(r.limit)} (${pct}% usado)`;
-    return h('div', { className: 'cat' },
-      h('div', { className: 'line' }, h('span', {}, catName(r.id), r.saving ? savingTag() : null), h('b', {}, money(r.cents))),
-      h('div', { className: 'bar' + (over ? ' over' : r.saving ? ' sav' : ''), title: `${catName(r.id)}: ${text}` }, h('i', { style: `width:${Math.min(100, pct)}%` })),
-      h('small', { className: over ? 'over' : '' }, text));
-  }) : [h('p', { className: 'empty' }, 'Aquí verás tus egresos por categoría.')]));
+  renderCats(list, spent, sav);
+  renderTrend();
+}
 
-  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(month, i - 5)).map(ym => { return { ym, ...totals(inMonth(ym)) }; });
+// Un círculo partido: parts son { value, color, name } y pathLength reparte 100.
+function donut(parts, total, label) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('class', 'donut'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', label);
+  let at = 0;
+  const gap = parts.length > 1 ? 1.6 : 0;
+  for (const p of parts.length ? parts : [{ value: 1, color: 'var(--track)' }]) {
+    const share = p.value / (total || 1) * 100, c = document.createElementNS(SVG, 'circle');
+    for (const [k, v] of Object.entries({ cx: 50, cy: 50, r: 42, pathLength: 100, 'stroke-dasharray': `${Math.max(.6, share - gap)} 100`, 'stroke-dashoffset': -at, style: `stroke:${p.color}` })) c.setAttribute(k, v);
+    if (p.name) { const t = document.createElementNS(SVG, 'title'); t.textContent = `${p.name}: ${money(p.value)}`; c.append(t); }
+    svg.append(c);
+    at += share;
+  }
+  return svg;
+}
+// Anillo de avance de una meta.
+const ring = (pct, size = '') => h('div', { className: 'ring ' + size, style: `--p:${Math.min(100, Math.max(0, pct))}` }, h('span', {}, `${pct}%`));
+
+function renderCats(list, spent, sav) {
+  const cents = byCat(list, 'egreso'), saving = byCat(list, 'ahorro');
+  const ids = new Set(Object.keys(cents));
+  show('egreso').forEach(c => { if (c.limit) ids.add(c.id); });
+  // Los ahorros van al final y sin límite: su limit es una meta, no un tope.
+  const rows = [...ids].map(id => ({ id, cents: cents[id] || 0, limit: db.cats.find(c => c.id === id)?.limit })).sort((a, b) => b.cents - a.cents);
+  const all = [...rows, ...Object.entries(saving).sort((a, b) => b[1] - a[1]).map(([id, c]) => ({ id, cents: c, saving: true }))];
+  const TOP = 4, used = rows.filter(r => r.cents), rest = used.slice(TOP).reduce((t, r) => t + r.cents, 0);
+  const parts = used.slice(0, TOP).map(r => ({ value: r.cents, color: look(r.id).color, name: catName(r.id) }));
+  if (rest) parts.push({ value: rest, color: 'var(--rest)', name: 'Otras categorías' });
+  $('donut').hidden = !spent;
+  $('donut').replaceChildren(donut(parts, spent, `Gastos por categoría: ${parts.map(p => `${p.name} ${money(p.value)}`).join(', ')}`), h('p', {}, h('b', {}, money(spent)), 'Gastado'));
+  const count = moreButton('catsMore', 'cats', all.length, TOP, () => renderCats(list, spent, sav));
+  $('cats').replaceChildren(...(all.length ? all.slice(0, count).map(r => {
+    const base = r.limit || spent + sav, pct = base ? Math.round(r.cents / base * 100) : 0, over = r.limit && r.cents > r.limit, l = look(r.id);
+    return h('div', { className: 'cat' }, disc(l.icon, l.color), h('div', {},
+      h('p', {}, catName(r.id), r.saving ? savingTag() : null),
+      h('div', { className: 'bar' + (over ? ' over' : '') }, h('i', { style: `width:${Math.min(100, pct)}%;background:${l.color}` })),
+      h('small', {}, h('b', {}, money(r.cents)), r.limit ? ` / ${money(r.limit)}` : ` ${pct}% de tus egresos`),
+      over ? h('small', { className: 'over' }, `⚠ Te pasaste por ${money(r.cents - r.limit)}`) : null));
+  }) : [h('p', { className: 'empty' }, 'Aquí verás tus gastos por categoría.')]));
+}
+
+function table(heads, rows) {
+  return h('table', {}, h('thead', {}, h('tr', {}, ...heads.map(t => h('th', {}, t)))), h('tbody', {}, ...rows.map(([a, ...b]) => h('tr', {}, h('th', {}, a), ...b.map(x => h('td', {}, x))))));
+}
+function renderTrend() {
+  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(month, i - 5)).map(ym => ({ ym, ...totals(inMonth(ym)) }));
   const max = Math.max(1, ...months.flatMap(m => [m.inc, m.out]));
   if (!months.some(m => m.ym === picked)) picked = month;
   const describe = m => `${monthName(m.ym)}: ingresos ${money(m.inc)}, egresos ${money(m.out)}${m.sav ? ` (${money(m.sav)} son ahorro)` : ''}`;
@@ -256,86 +352,118 @@ function renderSummary() {
     type: 'button', 'aria-pressed': m.ym === picked, 'aria-label': describe(m),
     onclick: e => { picked = m.ym; [...$('trend').children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget)); tip(m); },
     onpointerenter: () => tip(m), onpointerleave: () => tip(current()), onfocus: () => tip(m),
-  }, h('i', { className: 'in', style: `height:${m.inc / max * 100}%` }), 
-    h('i', { className: 'stack', style: `height:${m.out / max * 100}%` },
+  }, h('i', { className: 'in', style: `height:${m.inc / max * 100}%` }),
+    h('i', { className: 'pile', style: `height:${m.out / max * 100}%` },
       m.sav ? h('i', { className: 'sav', style: `flex:${m.sav}` }) : null, m.spent ? h('i', { className: 'out', style: `flex:${m.spent}` }) : null),
-    h('span', {}, monthName(m.ym, { month: 'short' }).replace('.', '')))));
+    h('span', {}, shortMonth(m.ym)))));
   tip(current());
-  $('trendTable').replaceChildren(h('table', {},
-    h('thead', {}, h('tr', {}, ...['Mes', 'Ingresos', 'Egresos', 'De eso, ahorro'].map(t => h('th', {}, t)))),
-    h('tbody', {}, ...months.map(m => h('tr', {}, h('th', {}, monthName(m.ym, { month: 'short', year: 'numeric' })), h('td', {}, money(m.inc)), h('td', {}, money(m.out)), h('td', {}, money(m.sav)))))));
+  $('trendTable').replaceChildren(table(['Mes', 'Ingresos', 'Egresos', 'De eso, ahorro'], months.map(m => [monthName(m.ym, { month: 'short', year: 'numeric' }), money(m.inc), money(m.out), money(m.sav)])));
 }
 
-const TYPES = {
-  egreso: { label: 'Egreso', key: 'out', sign: '-' }, ingreso: { label: 'Ingreso', key: 'in', sign: '+' },
-  ahorro: { label: 'Ahorro', key: 'sav', sign: '-' }, retiro: { label: 'Retiro de ahorro', key: 'sav', sign: '+' },
-};
+// Escala redonda para el eje: 4 pasos de 1, 2, 2.5 o 5 por una potencia de 10.
+function niceStep(max) {
+  const raw = max / 4, p = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 2.5, 5, 10].map(k => k * p).find(s => s >= raw * .999);
+}
+const compact = c => { const n = c / 100; return 'S/ ' + (n >= 1e6 ? +(n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? +(n / 1e3).toFixed(2) + 'K' : +n.toFixed(2)); };
+function renderYear() {
+  const year = month.slice(0, 4), list = db.moves.filter(m => m.date.startsWith(year + '-')), t = totals(list);
+  $('yearLabel').textContent = `Gasto total ${year}`;
+  $('yearSpent').textContent = money(t.spent);
+  $('yearIn').textContent = money(t.inc);
+  $('yearOut').textContent = money(t.spent);
+  $('yearSav').textContent = money(t.sav);
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${pad(i + 1)}`).map(ym => ({ ym, ...totals(inMonth(ym)) }));
+  const step = niceStep(Math.max(10000, ...months.map(m => m.spent))), top = step * 4;
+  if (!picked?.startsWith(year)) picked = month;
+  const bubble = h('div', { className: 'bubble', 'aria-live': 'polite' }), plot = h('div', { className: 'plot' });
+  const select = i => {
+    const m = months[i];
+    bubble.textContent = `${shortMonth(m.ym)}: ${money(m.spent)}`;
+    bubble.style.left = `clamp(3.6rem, ${(i + .5) / 12 * 100}%, 100% - 3.6rem)`;
+    bubble.style.bottom = `calc(${m.spent / top * 100}% + 9px)`;
+    [...plot.querySelectorAll('button')].forEach((b, j) => b.setAttribute('aria-pressed', i === j));
+  };
+  const pick = i => {
+    picked = months[i].ym;
+    select(i);
+    $('yearGo').textContent = `Ver ${monthName(picked, { month: 'long' })}`;
+  };
+  const chosen = () => months.findIndex(m => m.ym === picked);
+  plot.append(...months.map((m, i) => h('button', { type: 'button', 'aria-label': `${monthName(m.ym)}: gastos ${money(m.spent)}`, onclick: () => pick(i), onpointerenter: () => select(i), onpointerleave: () => select(chosen()), onfocus: () => select(i) },
+    h('i', { style: `height:${m.spent / top * 100}%` }), h('span', {}, shortMonth(m.ym)))), bubble);
+  $('yearChart').replaceChildren(h('div', { className: 'yearly' }, h('div', { className: 'axis' }, ...[4, 3, 2, 1].map(k => h('span', { style: `bottom:${k * 25}%` }, compact(step * k)))), plot));
+  pick(chosen());
+  $('yearGo').onclick = () => { month = picked; setRange('mes'); scrollTo(0, 0); };
+  $('yearTable').replaceChildren(table(['Mes', 'Ingresos', 'Gastos', 'Ahorro'], months.map(m => [shortMonth(m.ym), money(m.inc), money(m.spent), money(m.sav)])));
+
+  const drawCats = () => {
+    const rows = Object.entries(byCat(list, 'egreso')).sort((a, b) => b[1] - a[1]), count = moreButton('yearMore', 'year', rows.length, 4, drawCats);
+    $('yearCats').replaceChildren(...(rows.length ? rows.slice(0, count).map(([id, cents]) => {
+      const l = look(id), pct = Math.round(cents / t.spent * 100);
+      return h('div', { className: 'cat wide' }, disc(l.icon, l.color), h('div', {}, h('p', {}, catName(id)), h('div', { className: 'bar' }, h('i', { style: `width:${pct}%;background:${l.color}` }))),
+        h('div', { className: 'end' }, h('b', {}, money(cents)), h('small', {}, `${pct}% del total`)));
+    }) : [h('p', { className: 'empty' }, `No hay gastos en ${year}.`)]));
+  };
+  drawCats();
+}
+function setRange(r) {
+  range = r;
+  document.querySelector(`#range input[value=${r}]`).checked = true;
+  render();
+}
+
+const TYPES = { egreso: ['Egreso', '-'], ingreso: ['Ingreso', '+'], ahorro: ['Ahorro', '-'], retiro: ['Retiro de ahorro', '+'] };
 const savingTag = () => h('em', { className: 'tag' }, 'Ahorro');
+// created es la hora en que se registró: solo dice algo de un movimiento anotado el mismo día.
+const clock = m => m.created > 1e12 && isoDay(new Date(m.created)) === m.date ? new Date(m.created).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false }) : null;
 // En el mes, ahorrar resta; en el apartado Ahorros (extra) suma a lo guardado.
 function moveRow(m, extra) {
-  const t = TYPES[m.type], saving = catType(m.type) === 'ahorro';
-  const label = m.type === 'ahorro' && !extra ? 'Egreso' : t.label, sign = !saving || !extra ? t.sign : m.type === 'ahorro' ? '+' : '-';
-  const about = [m.note ? catName(m.cat) : null, m.note && !saving ? null : label, extra].filter(Boolean).join(', ');
+  const [label, normal] = TYPES[m.type], saving = catType(m.type) === 'ahorro', l = look(m.cat);
+  const sign = !saving || !extra ? normal : m.type === 'ahorro' ? '+' : '-';
+  const about = [m.note ? catName(m.cat) : null, m.note && !saving ? null : m.type === 'ahorro' && !extra ? 'Egreso' : label, extra || clock(m)].filter(Boolean).join(' • ');
   return h('li', {}, h('button', { className: 'mv', type: 'button', onclick: () => openSheet(m) },
-    h('span', {}, m.note || catName(m.cat), saving && !extra ? savingTag() : null, h('small', {}, about)),
-    h('b', {}, h('i', { className: 'key ' + t.key }), sign + money(m.cents))));
+    disc(wordIcon(m.note) || l.icon, l.color),
+    h('span', { className: 'what' }, m.note || catName(m.cat), saving && !extra ? savingTag() : null, h('small', {}, about)),
+    h('b', { className: extra ? (sign === '+' ? 'sav' : '') : m.type === 'ingreso' ? 'in' : saving ? 'sav' : '' }, sign + money(m.cents))));
 }
 const newest = (a, b) => b.date.localeCompare(a.date) || b.created - a.created;
 
 function renderList() {
-  const q = fold($('q').value), type = $('ftype').value;
+  const q = fold($('q').value), type = document.querySelector('#ftype :checked').value;
   const list = inMonth(month).filter(m => (!type || { egreso: ['egreso', 'ahorro'], ingreso: ['ingreso', 'retiro'], ahorro: ['ahorro', 'retiro'] }[type].includes(m.type)) && (!q || fold(m.note + ' ' + catName(m.cat)).includes(q)))
     .sort(newest);
   const days = new Map();
   list.forEach(m => days.set(m.date, [...(days.get(m.date) || []), m]));
   $('list').replaceChildren(...(list.length ? [...days].map(([day, ms]) => h('div', { className: 'day' },
-    h('h3', {}, h('span', {}, parseDay(day).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' })), h('span', {}, money(net(ms)))),
+    h('h3', {}, h('span', {}, parseDay(day).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'short' }).replace('.', '')), h('span', {}, money(net(ms)))),
     h('ul', {}, ...ms.map(m => moveRow(m)))))
     : [h('p', { className: 'empty' }, q || type ? 'Ningún movimiento coincide con tu búsqueda.' : 'No hay movimientos en este mes.')]));
 }
 
-const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 function hideCategory(c) {
   if (show(c.type).length < 2) return toast('Necesitas al menos una categoría de cada tipo.');
   if (c.type === 'ahorro' && savedIn(c.id) > 0) return toast(`Primero retira o mueve los ${money(savedIn(c.id))} que tienes en ${c.name}.`);
   change(d => { d.cats.find(x => x.id === c.id).hidden = true; });
   toast(`Quitaste ${c.name}. Sus movimientos se conservan.`, 'Deshacer', () => change(d => { delete d.cats.find(x => x.id === c.id).hidden; }));
 }
-function removeBtn(c) {
-  const b = h('button', { type: 'button', className: 'icon', 'aria-label': `Quitar ${c.name}`, onclick: () => hideCategory(c) });
-  b.innerHTML = X;
-  return b;
-}
-const show = t => db.cats.filter(c => c.type === t && !c.hidden);
-// Campo de la meta de un ahorro.
-const limitInput = (c, label, after) => h('input', { inputMode: 'decimal', value: c.limit ? plain(c.limit) : '', placeholder: 'S/', 'aria-label': label, onchange: e => {
-  const text = e.target.value.trim(), cents = text ? parseMoney(text) : null;
-  if (text && !cents) { e.target.value = c.limit ? plain(c.limit) : ''; return toast('Escribe un monto mayor que cero.'); }
-  // No se redibuja la lista, para no perder el foco al pasar al siguiente campo.
-  c.limit = cents; e.target.value = cents ? plain(cents) : '';
-  change(d => { const t = d.cats.find(x => x.id === c.id); if (t) t.limit = cents; }, { draw: false });
-  after();
-} });
 
 function renderSavings() {
   const all = db.moves.filter(m => catType(m.type) === 'ahorro'), now = netSaved(all.filter(m => m.date.startsWith(today().slice(0, 7))));
+  const goals = show('ahorro').map(c => ({ ...c, have: savedIn(c.id) })), withGoal = goals.filter(c => c.limit);
   $('savedTotal').textContent = money(netSaved(all));
   $('savedMonth').textContent = now < 0 ? `Este mes retiraste ${money(-now)} más de lo que guardaste.` : `Este mes guardaste ${money(now)}.`;
   $('withdraw').hidden = netSaved(all) <= 0;
-  $('goals').replaceChildren(...show('ahorro').map(c => {
-    const have = savedIn(c.id), fill = h('i', {}), bar = h('div', { className: 'bar sav' }, fill), text = h('small', {});
-    const paint = () => {
-      const pct = c.limit ? Math.max(0, Math.floor(have / c.limit * 100)) : 0;
-      bar.hidden = !c.limit;
-      fill.style.width = Math.min(100, pct) + '%';
-      text.textContent = !c.limit ? 'Sin meta' : have >= c.limit ? '✓ Llegaste a tu meta' : `Te faltan ${money(c.limit - have)} (${pct}% de tu meta)`;
-    };
-    paint();
-    return h('div', { className: 'cat' }, h('div', { className: 'line' }, h('span', {}, c.name), h('b', {}, money(have))), bar, text,
-      h('div', { className: 'lim' }, h('span', {}, 'Meta'), limitInput(c, `Meta de ${c.name}`, paint), removeBtn(c)));
+  // El anillo grande mide el avance de todas las metas juntas, sin contar lo que excede cada una.
+  $('savedRing').replaceChildren(...(withGoal.length ? [ring(Math.floor(withGoal.reduce((t, c) => t + Math.max(0, Math.min(c.have, c.limit)), 0) / withGoal.reduce((t, c) => t + c.limit, 0) * 100), 'big')] : []));
+  $('goals').replaceChildren(...goals.map(c => {
+    const pct = c.limit ? Math.max(0, Math.floor(c.have / c.limit * 100)) : 0, done = c.limit && c.have >= c.limit;
+    return h('div', { className: 'card goal' }, c.limit ? ring(pct) : disc(look(c.id).icon, 'var(--sav)'),
+      h('div', {}, h('p', {}, c.name), h('b', {}, money(c.have)), h('small', {}, c.limit ? `Meta: ${money(c.limit)}` : 'Sin meta'), c.limit && !done ? h('small', {}, `Te faltan ${money(c.limit - c.have)}`) : null),
+      h('div', { className: 'goal-end' }, h('button', { type: 'button', className: 'round', 'aria-label': `Editar la meta de ${c.name}`, onclick: () => openLimit(c.id) }, icon('pencil')), done ? h('span', { className: 'done' }, 'Completado') : null));
   }));
-  const last = all.sort(newest).slice(0, 20);
-  $('savedList').replaceChildren(last.length ? h('ul', {}, ...last.map(m => moveRow(m, parseDay(m.date).toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric' }))))
+  const last = all.sort(newest), count = moreButton('savedMore', 'saved', last.length, 5, renderSavings);
+  $('savedList').replaceChildren(last.length ? h('ul', {}, ...last.slice(0, count).map(m => moveRow(m, parseDay(m.date).toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric' }).replace('.', ''))))
     : h('p', { className: 'empty' }, 'Todavía no has guardado nada. Toca Ahorrar para empezar.'));
 }
 
@@ -347,44 +475,58 @@ function renderBudget() {
   const rows = show('egreso').map(c => ({ ...c, spent: spentIn(c.id, month) }));
   const limited = rows.filter(c => c.limit).sort((a, b) => b.spent / b.limit - a.spent / a.limit), free = rows.filter(c => !c.limit).sort((a, b) => b.spent - a.spent);
   const total = limited.reduce((t, c) => t + c.limit, 0), used = limited.reduce((t, c) => t + c.spent, 0), left = total - used;
-  $('budgetLabel').textContent = !total ? 'Tu presupuesto' : left < 0 ? 'Te pasaste de tu presupuesto por' : 'Te queda de tu presupuesto';
+  const now = month === today().slice(0, 7), pct = total ? Math.round(used / total * 100) : 0, rest = daysLeft();
+  $('budgetLabel').textContent = !total ? 'Tu presupuesto' : left < 0 ? 'Te pasaste de tu presupuesto por' : now ? 'Restante este mes' : 'Restante del mes';
   $('budgetLeft').textContent = total ? money(Math.abs(left)) : 'Sin límites';
-  $('budgetBar').hidden = !total;
-  $('budgetBar').className = 'bar' + (left < 0 ? ' over' : '');
-  $('budgetBar').firstElementChild.style.width = (total ? Math.min(100, used / total * 100) : 0) + '%';
-  $('budgetUsed').textContent = total ? `Gastaste ${money(used)} de ${money(total)} (${Math.round(used / total * 100)}%).` : 'Ponle un límite a una categoría y aquí verás cuánto te queda cada mes.';
-  $('limitsCard').hidden = !limited.length;
+  $('budgetMeter').hidden = !total;
+  $('budgetTotal').textContent = money(total);
+  $('budgetSpent').textContent = money(used);
+  $('budgetBar').className = 'bar big' + (left < 0 ? ' over' : '');
+  $('budgetBar').firstElementChild.style.width = Math.min(100, pct) + '%';
+  $('budgetPct').textContent = `${pct}% usado`;
+  $('budgetPct').style.left = `clamp(0px, calc(${Math.min(100, pct)}% + 8px), 100% - 6.4rem)`;
+  $('budgetUsed').hidden = Boolean(total) && !now;
+  $('budgetUsed').replaceChildren(...(!total ? ['Ponle un límite a una categoría y aquí verás cuánto te queda cada mes.']
+    : [h('span', {}, rest === 1 ? 'Último día del mes' : `${rest} días restantes`), left > 0 ? h('span', {}, 'Puedes gastar ', h('b', {}, `${money(Math.floor(left / rest))}/día`)) : '']));
+  $('limitsHead').hidden = !limited.length;
   $('limits').replaceChildren(...limited.map(c => {
-    const pct = Math.round(c.spent / c.limit * 100), over = c.spent > c.limit, near = !over && c.spent >= c.limit * .8;
-    const text = over ? `⚠ Te pasaste por ${money(c.spent - c.limit)}` : c.spent === c.limit ? '⚠ Llegaste al límite' : near ? `⚠ Cerca del límite, te quedan ${money(c.limit - c.spent)}` : `Te quedan ${money(c.limit - c.spent)}`;
-    return h('button', { type: 'button', className: 'limit', onclick: () => openLimit(c.id) },
-      h('span', { className: 'line' }, h('b', {}, c.name), h('span', {}, h('b', {}, money(c.spent)), ` de ${money(c.limit)}`)),
-      h('span', { className: 'bar' + (over ? ' over' : '') }, h('i', { style: `width:${Math.min(100, pct)}%` })),
-      h('span', { className: 'line note' + (over ? ' over' : near ? ' near' : '') }, h('span', {}, text), h('span', {}, `${pct}%`)));
+    const pct = Math.round(c.spent / c.limit * 100), state = c.spent >= c.limit ? 'full' : c.spent >= c.limit * .8 ? 'near' : c.spent ? 'ok' : 'none';
+    const text = c.spent > c.limit ? `⚠ Te pasaste por ${money(c.spent - c.limit)}` : state === 'full' ? '⚠ Llegaste al límite' : `Te quedan ${money(c.limit - c.spent)}`;
+    return h('button', { type: 'button', className: 'card limit ' + state, onclick: () => openLimit(c.id) }, disc(look(c.id).icon, 'var(--state)'),
+      h('span', { className: 'what' }, h('b', {}, c.name), h('span', {}, money(c.spent), h('small', {}, ` / ${money(c.limit)}`))),
+      h('em', { className: 'badge' }, state === 'near' ? `Cerca (${pct}%)` : `${pct}%`),
+      h('span', { className: 'bar' }, h('i', { style: `width:${Math.min(100, pct)}%` })), h('small', { className: 'note' }, text));
   }));
   $('freeCard').hidden = !free.length;
-  $('free').replaceChildren(...free.map(c => h('button', { type: 'button', className: 'limit free', onclick: () => openLimit(c.id) },
-    h('span', {}, c.name, h('small', {}, c.spent ? `Gastaste ${money(c.spent)}` : 'Sin gastos en el mes')), h('span', { className: 'set' }, 'Poner límite'))));
-  $('inCats').replaceChildren(...show('ingreso').map(c => h('div', { className: 'lim nolimit' }, h('span', {}, c.name), removeBtn(c))));
+  $('free').replaceChildren(...free.map(c => h('button', { type: 'button', className: 'free', onclick: () => openLimit(c.id) }, disc(look(c.id).icon, look(c.id).color),
+    h('span', { className: 'what' }, c.name, h('small', {}, c.spent ? `Gastaste ${money(c.spent)}` : 'Sin gastos en el mes')), h('span', { className: 'set' }, 'Poner límite'))));
+  $('inCats').replaceChildren(...show('ingreso').map(c => h('div', { className: 'free' }, disc(look(c.id).icon, 'var(--in)'), h('span', { className: 'what' }, c.name),
+    h('button', { type: 'button', className: 'round', 'aria-label': `Quitar ${c.name}`, onclick: () => hideCategory(c) }, icon('x')))));
 }
 
+// La misma hoja sirve para el límite de un gasto y para la meta de un ahorro.
 let limitOf = null;
 function openLimit(id) {
-  const c = db.cats.find(x => x.id === id), last = spentIn(id, shiftMonth(month, -1));
+  const c = db.cats.find(x => x.id === id), goal = c.type === 'ahorro', last = spentIn(id, shiftMonth(month, -1));
   limitOf = id;
-  $('limitTitle').textContent = `Límite mensual de ${c.name}`;
+  $('limitTitle').textContent = goal ? `Meta de ${c.name}` : `Límite de ${c.name}`;
   $('limitAmount').value = c.limit ? plain(c.limit) : '';
   $('limitErr').textContent = '';
-  $('limitHelp').textContent = `En ${monthName(month)} llevas ${money(spentIn(id, month))}` + (last ? ` y el mes anterior gastaste ${money(last)}.` : '.') + ' El límite se aplica a todos los meses.';
+  $('limitHelp').textContent = goal ? `Ya tienes ${money(savedIn(id))} en ${c.name}.`
+    : `En ${monthName(month)} llevas ${money(spentIn(id, month))}` + (last ? ` y el mes anterior gastaste ${money(last)}.` : '.') + ' El límite se aplica a todos los meses.';
+  $('limitSave').textContent = goal ? 'Guardar meta' : 'Guardar límite';
+  $('limitClear').textContent = goal ? 'Quitar meta' : 'Quitar límite';
+  $('limitHide').textContent = goal ? 'Quitar ahorro' : 'Quitar categoría';
   $('limitClear').hidden = !c.limit;
+  fitAmount($('limitAmount'));
   $('limitSheet').showModal();
   $('limitAmount').focus();
 }
 function setLimit(cents) {
-  const name = catName(limitOf);
+  const c = db.cats.find(x => x.id === limitOf), goal = c.type === 'ahorro';
   $('limitSheet').close();
-  change(d => { const c = d.cats.find(x => x.id === limitOf); if (c) c.limit = cents; });
-  toast(cents ? `Tu límite en ${name} es ${money(cents)} al mes.` : `Quitaste el límite de ${name}.`);
+  change(d => { const x = d.cats.find(y => y.id === limitOf); if (x) x.limit = cents; });
+  toast(goal ? (cents ? `Tu meta en ${c.name} es ${money(cents)}.` : `Quitaste la meta de ${c.name}.`) : cents ? `Tu límite en ${c.name} es ${money(cents)} al mes.` : `Quitaste el límite de ${c.name}.`);
 }
 $('limitForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -392,14 +534,64 @@ $('limitForm').addEventListener('submit', e => {
   if (!cents) { $('limitErr').textContent = 'Escribe un monto mayor que cero, por ejemplo 300.'; return $('limitAmount').focus(); }
   setLimit(cents);
 });
-$('limitAmount').addEventListener('input', () => { $('limitErr').textContent = ''; });
+$('limitAmount').addEventListener('input', () => { $('limitErr').textContent = ''; fitAmount($('limitAmount')); });
 $('limitClear').addEventListener('click', () => setLimit(null));
 $('limitHide').addEventListener('click', () => { $('limitSheet').close(); hideCategory(db.cats.find(c => c.id === limitOf)); });
-$('limitCancel').addEventListener('click', () => $('limitSheet').close());
-$('limitSheet').addEventListener('click', e => { if (e.target === $('limitSheet')) $('limitSheet').close(); });
+
+/* ---------- Nueva categoría o meta ---------- */
+let newGoal = false;
+const newType = () => newGoal ? 'ahorro' : $('newForm').elements.newType.value;
+function paintNew() {
+  $('newType').hidden = newGoal;
+  $('newAmountRow').hidden = newType() === 'ingreso';
+  $('newAmountLabel').textContent = newGoal ? 'Meta (opcional)' : 'Límite mensual (opcional)';
+}
+function openNew(goal) {
+  newGoal = goal;
+  $('newTitle').textContent = goal ? 'Nueva meta' : 'Nueva categoría';
+  $('newName').value = $('newAmount').value = $('newErr').textContent = '';
+  $('newName').placeholder = goal ? 'Por ejemplo, Viaje' : 'Por ejemplo, Mascotas';
+  paintNew();
+  $('newSheet').showModal();
+  $('newName').focus();
+}
+$('newGoal').addEventListener('click', () => openNew(true));
+$('newCat').addEventListener('click', () => openNew(false));
+$('newType').addEventListener('change', paintNew);
+$('newForm').addEventListener('input', () => { $('newErr').textContent = ''; });
+$('newForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('newName').value.trim(), type = newType(), text = type === 'ingreso' ? '' : $('newAmount').value.trim(), limit = text ? parseMoney(text) : null;
+  const fail = (msg, id) => { $('newErr').textContent = msg; $(id).focus(); };
+  if (!name) return fail('Escribe un nombre.', 'newName');
+  if (text && !limit) return fail('Escribe un monto mayor que cero o déjalo vacío.', 'newAmount');
+  const same = db.cats.find(c => c.type === type && fold(c.name) === fold(name));
+  if (same && !same.hidden) return fail('Ya tienes una con ese nombre.', 'newName');
+  $('newSheet').close();
+  change(d => {
+    const old = same && d.cats.find(c => c.id === same.id);
+    if (old) { delete old.hidden; if (limit) old.limit = limit; } else d.cats.push({ id: uid(), name, type, limit });
+  });
+  toast(`Agregaste ${name}.`);
+});
+
+/* ---------- Elegir mes o año ---------- */
+let pickFrom = 0;
+function paintPicker() {
+  const yearly = isYearly(), now = today().slice(0, 7), years = Array.from({ length: 12 }, (_, i) => pickFrom + i);
+  $('pickYear').textContent = yearly ? `${years[0]} a ${years[11]}` : pickFrom;
+  $('pickNow').textContent = yearly ? 'Ir a este año' : 'Ir a este mes';
+  const go = ym => { month = picked = ym; $('monthSheet').close(); render(); };
+  const option = (text, ym, on, here) => h('button', { type: 'button', className: here ? 'here' : '', 'aria-pressed': on, onclick: () => go(ym) }, text);
+  $('pickGrid').replaceChildren(...years.map((y, i) => yearly ? option(y, y + month.slice(4), +month.slice(0, 4) === y, +now.slice(0, 4) === y)
+    : option(shortMonth(`${pickFrom}-${pad(i + 1)}`), `${pickFrom}-${pad(i + 1)}`, month === `${pickFrom}-${pad(i + 1)}`, now === `${pickFrom}-${pad(i + 1)}`)));
+  $('pickNow').onclick = () => go(now);
+}
+$('month').addEventListener('click', () => { pickFrom = +month.slice(0, 4) - (isYearly() ? 8 : 0); paintPicker(); $('monthSheet').showModal(); });
+$('pickPrev').addEventListener('click', () => { pickFrom -= isYearly() ? 12 : 1; paintPicker(); });
+$('pickNext').addEventListener('click', () => { pickFrom += isYearly() ? 12 : 1; paintPicker(); });
 
 function renderSettings() {
-  renderCloud();
   $('lastBackup').textContent = db.lastBackup ? `Última copia: ${new Date(db.lastBackup).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Todavía no has descargado ninguna copia.';
   const base = location.origin + location.pathname;
   $('links').replaceChildren(...['egreso', 'ingreso'].map(t => { const url = `${base}?registrar=${t}`; return h('div', { className: 'link' },
@@ -415,7 +607,7 @@ function renderChips(selected) {
   const cats = db.cats.filter(c => c.type === catType(type) && (!c.hidden || c.id === selected));
   const recent = db.moves.filter(m => catType(m.type) === catType(type)).sort((a, b) => b.created - a.created)[0]?.cat;
   const pick = [selected, recent].find(id => cats.some(c => c.id === id)) || cats[0]?.id;
-  $('chips').replaceChildren(...cats.map(c => h('label', {}, h('input', { type: 'radio', name: 'cat', value: c.id, checked: c.id === pick }), h('span', {}, c.name))));
+  $('chips').replaceChildren(...cats.map(c => h('label', {}, h('input', { type: 'radio', name: 'cat', value: c.id, checked: c.id === pick }), h('span', {}, icon(look(c.id).icon), c.name))));
   $('way').hidden = catType(type) !== 'ahorro';
   $('save').textContent = editing ? 'Guardar cambios' : type === 'retiro' ? 'Retirar de mis ahorros' : `Guardar ${type}`;
 }
@@ -426,9 +618,12 @@ function renderLimitHint() {
   if ($('limitHint').hidden) return;
   const left = c.limit - spentIn(c.id, ym, editing), cents = parseMoney($('amount').value) || 0, over = cents > left;
   $('limitHint').className = 'limit-hint' + (over ? ' over' : '');
-  $('limitHint').textContent = !over ? `Te quedan ${money(left - cents)} de tu límite en ${c.name}${cents ? ' después de este egreso' : ''}.`
+  const text = !over ? `Te quedan ${money(left - cents)} de tu límite en ${c.name}${cents ? ' después de este egreso' : ''}.`
     : cents ? `⚠ Con este egreso te pasas por ${money(cents - left)} de tu límite en ${c.name}.` : `⚠ Ya te pasaste por ${money(-left)} de tu límite en ${c.name}.`;
+  $('limitHint').replaceChildren(icon(over ? 'triangle-alert' : 'info'), h('span', {}, text.replace('⚠ ', '')));
 }
+// El campo crece con lo escrito para que el monto quede centrado.
+const fitAmount = input => { input.style.width = Math.max(4, input.value.length) + .3 + 'ch'; };
 function openSheet(m = {}) {
   editing = m.id || null;
   $('moveForm').elements.type.value = catType(m.type || 'egreso');
@@ -439,6 +634,8 @@ function openSheet(m = {}) {
   // Al mirar un mes pasado, la fecha propuesta sigue siendo hoy.
   $('date').value = m.date || today();
   $('del').hidden = !editing;
+  $('sheetTitle').textContent = editing ? 'Editar transacción' : 'Nueva transacción';
+  fitAmount($('amount'));
   renderChips(m.cat);
   renderLimitHint();
   if (!$('sheet').open) $('sheet').showModal();
@@ -449,7 +646,7 @@ $('moveForm').addEventListener('change', e => { if (e.target.name === 'type') re
   $('amountErr').textContent = '';
   renderLimitHint();
 });
-$('amount').addEventListener('input', () => { $('amountErr').textContent = ''; renderLimitHint(); });
+$('amount').addEventListener('input', () => { $('amountErr').textContent = ''; fitAmount($('amount')); renderLimitHint(); });
 $('moveForm').addEventListener('submit', e => {
   e.preventDefault();
   const cents = parseMoney($('amount').value);
@@ -483,15 +680,17 @@ $('del').addEventListener('click', () => {
   change(d => { d.moves = d.moves.filter(m => m.id !== old.id); });
   toast('Movimiento eliminado.', 'Deshacer', () => change(d => { d.moves.push(old); }));
 });
-$('cancel').addEventListener('click', () => $('sheet').close());
-$('sheet').addEventListener('click', e => { if (e.target === $('sheet')) $('sheet').close(); });
+for (const [dialog, button] of [['sheet', 'cancel'], ['limitSheet', 'limitCancel'], ['newSheet', 'newCancel'], ['monthSheet']]) {
+  if (button) $(button).addEventListener('click', () => $(dialog).close());
+  $(dialog).addEventListener('click', e => { if (e.target === $(dialog)) $(dialog).close(); });
+}
 
 // Enlaces del widget: ?registrar=egreso&monto=12.50&categoria=comida&nota=menú
 // Solo rellenan el formulario; guardar siempre requiere tocar el botón.
 function openFromLink() {
   const p = new URLSearchParams(location.search), type = p.get('registrar');
   if (p.get('widget') === 'falta') {
-    toast('Primero instala la app Registro rápido en este celular.');
+    toast('Primero instala la app Kipú Widget en este celular.');
     history.replaceState(null, '', location.pathname + location.hash);
   }
   if (!isType(type)) return;
@@ -518,14 +717,14 @@ $('linkWidget').addEventListener('click', () => {
 });
 $('backup').addEventListener('click', () => {
   change(d => { d.lastBackup = Date.now(); });
-  download(`presupuesto-${today()}.json`, 'application/json', JSON.stringify({ moves: db.moves, cats: db.cats }, null, 1));
+  download(`kipu-${today()}.json`, 'application/json', JSON.stringify({ moves: db.moves, cats: db.cats }, null, 1));
 });
 $('csv').addEventListener('click', () => {
   if (!db.moves.length) return toast('Todavía no hay movimientos para exportar.');
   // El apóstrofo evita que Excel ejecute como fórmula una nota que empiece con =, +, - o @.
   const cell = v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
   const rows = [...db.moves].sort((a, b) => a.date.localeCompare(b.date)).map(m => [m.date, cell({ ahorro: 'egreso (ahorro)', retiro: 'ingreso (retiro de ahorro)' }[m.type] || m.type), cell(catName(m.cat)), cell(m.note), plain(m.cents)].join(','));
-  download(`presupuesto-${today()}.csv`, 'text/csv', '\ufeff' + ['Fecha,Tipo,Categoría,Nota,Monto', ...rows].join('\r\n'));
+  download(`kipu-${today()}.csv`, 'text/csv', '\ufeff' + ['Fecha,Tipo,Categoría,Nota,Monto', ...rows].join('\r\n'));
 });
 $('restore').addEventListener('change', async e => {
   const file = e.target.files[0];
@@ -533,7 +732,7 @@ $('restore').addEventListener('change', async e => {
   if (!file) return;
   let data = null;
   try { data = clean(JSON.parse(await file.text())); } catch { /* se avisa abajo */ }
-  if (!data) return toast('Ese archivo no es una copia de Mi presupuesto.');
+  if (!data) return toast('Ese archivo no es una copia de Kipú.');
   let added = 0;
   // Se combina: no borra ni duplica lo que ya está en el dispositivo.
   change(d => {
@@ -545,17 +744,6 @@ $('restore').addEventListener('change', async e => {
 });
 
 /* ---------- Resto ---------- */
-function addCategory(input, type) {
-  const name = input.value.trim();
-  if (!name) return;
-  const same = db.cats.find(c => c.type === type && fold(c.name) === fold(name));
-  if (same && !same.hidden) return toast('Ya tienes una categoría con ese nombre.');
-  change(d => { if (same) delete d.cats.find(c => c.id === same.id).hidden; else d.cats.push({ id: uid(), name, type, limit: null }); });
-  input.value = '';
-  toast(`Agregaste ${name}.`);
-}
-$('catForm').addEventListener('submit', e => { e.preventDefault(); addCategory($('catName'), $('catType').value); });
-$('goalForm').addEventListener('submit', e => { e.preventDefault(); addCategory($('goalName'), 'ahorro'); });
 $('deposit').addEventListener('click', () => openSheet({ type: 'ahorro' }));
 $('withdraw').addEventListener('click', () => openSheet({ type: 'retiro' }));
 let toastTimer;
@@ -567,8 +755,10 @@ function toast(text, action, fn) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, 6000);
 }
-$('prev').addEventListener('click', () => { month = shiftMonth(month, -1); picked = month; render(); });
-$('next').addEventListener('click', () => { month = shiftMonth(month, 1); picked = month; render(); });
+const step = n => { month = picked = shiftMonth(month, isYearly() ? n * 12 : n); render(); };
+$('prev').addEventListener('click', () => step(-1));
+$('next').addEventListener('click', () => step(1));
+$('range').addEventListener('change', e => setRange(e.target.value));
 $('add').addEventListener('click', () => openSheet());
 $('q').addEventListener('input', renderList);
 $('ftype').addEventListener('change', renderList);
@@ -589,7 +779,7 @@ function renderInstall(text) {
   $('installText').textContent = text || (installed() ? 'Ya la estás usando como aplicación.' : 'Tendrá su propio ícono, se abrirá a pantalla completa y funcionará sin internet.');
 }
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; });
-addEventListener('appinstalled', () => { installEvent = null; renderInstall('Listo. Busca el ícono de Presupuesto en tu celular.'); $('install').hidden = true; });
+addEventListener('appinstalled', () => { installEvent = null; renderInstall('Listo. Busca el ícono de Kipú en tu celular.'); $('install').hidden = true; });
 $('install').addEventListener('click', async () => {
   if (installEvent) { const e = installEvent; installEvent = null; await e.prompt(); return; }
   renderInstall(isApple ? 'En Safari, toca Compartir y luego «Agregar a inicio».'

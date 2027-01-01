@@ -102,7 +102,7 @@ export function start(app) {
       app.toast('Este dispositivo tiene datos de otra cuenta. Entra con esa cuenta y cierra sesión antes de cambiar.');
       return;
     }
-    app.status({ user: user ? { email: user.email } : null, ready: true });
+    app.status({ user: user ? { email: user.email, photo: user.photoURL } : null, ready: true });
     quietSync();
   });
   addEventListener('online', quietSync);

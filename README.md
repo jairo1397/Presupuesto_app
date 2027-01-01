@@ -1,4 +1,4 @@
-# Mi presupuesto
+# Kipú
 
 Aplicación web para registrar ingresos y egresos y controlar el presupuesto del mes. Son archivos estáticos, sin compilación, y funciona sin conexión.
 
@@ -26,7 +26,7 @@ Primero en el almacenamiento del navegador, para que la app abra al instante y f
 
 ## Widget de Android
 
-La app Registro rápido (código aparte) agrega un widget que guarda directo en Firestore. Se conecta desde **Ajustes > Conectar widget**, que le pasa la sesión de Firebase de este usuario. El widget sigue conectado aunque cierres sesión en la web: se desconecta desde su propia pantalla.
+La app Kipú Widget (código aparte) agrega un widget que guarda directo en Firestore. Se conecta desde **Ajustes > Conectar widget**, que le pasa la sesión de Firebase de este usuario. El widget sigue conectado aunque cierres sesión en la web: se desconecta desde su propia pantalla.
 
 El APK se descarga desde **Ajustes > Descargar widget** (`descargas/registro-rapido.apk`). Para publicar una versión nueva, reemplaza ese archivo por uno firmado con la misma llave.
 
@@ -42,3 +42,7 @@ El APK se descarga desde **Ajustes > Descargar widget** (`descargas/registro-rap
 Ejemplo: `https://USUARIO.github.io/REPOSITORIO/?registrar=egreso&categoria=comida`
 
 El enlace abre el formulario ya rellenado. Para guardar siempre hay que tocar el botón.
+
+## Créditos
+
+Íconos de [Lucide](https://lucide.dev) (ISC) y tipografía Inter (OFL).

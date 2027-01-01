@@ -1,7 +1,7 @@
 // Abre al instante desde la copia local y se actualiza en segundo plano.
-const CACHE = 'presupuesto-v8';
+const CACHE = 'presupuesto-v9';
 const FILES = ['./', 'app.css', 'app.js', 'cloud.js', 'firebase-config.js',
-  'vendor/firebase-app.js', 'vendor/firebase-auth.js', 'vendor/firebase-firestore-lite.js', 'figtree.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+  'vendor/firebase-app.js', 'vendor/firebase-auth.js', 'vendor/firebase-firestore-lite.js', 'iconos.js', 'inter.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
