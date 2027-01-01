@@ -186,8 +186,12 @@ const views = ['resumen', 'movimientos', 'ahorros', 'presupuesto', 'ajustes'];
 const catName = id => db.cats.find(c => c.id === id)?.name || 'Sin categoría';
 const sum = (list, type) => list.reduce((t, m) => t + (m.type === type ? m.cents : 0), 0);
 const netSaved = list => sum(list, 'ahorro') - sum(list, 'retiro');
-// Lo que queda para gastar: el ahorro no es un egreso, pero ese dinero ya está apartado.
-const net = list => sum(list, 'ingreso') - sum(list, 'egreso') - netSaved(list);
+// Ahorrar cuenta como egreso y retirar del ahorro como ingreso; cada uno se muestra también por separado.
+function totals(list) {
+  const spent = sum(list, 'egreso'), sav = sum(list, 'ahorro'), back = sum(list, 'retiro');
+  return { spent, sav, back, out: spent + sav, inc: sum(list, 'ingreso') + back };
+}
+const net = list => { const t = totals(list); return t.inc - t.out; };
 const savedIn = id => netSaved(db.moves.filter(m => m.cat === id));
 const inMonth = ym => db.moves.filter(m => m.date.startsWith(ym));
 const monthName = (ym, opt = { month: 'long', year: 'numeric' }) => parseDay(ym).toLocaleDateString('es-PE', opt);
@@ -205,66 +209,77 @@ function render() {
 }
 
 function renderSummary() {
-  const list = inMonth(month), inc = sum(list, 'ingreso'), out = sum(list, 'egreso'), sav = netSaved(list), bal = net(list);
+  const list = inMonth(month), { inc, out, sav, back } = totals(list), bal = inc - out;
   const now = month === today().slice(0, 7);
   $('balanceLabel').textContent = bal < 0 ? (sav > 0 ? 'Gastaste y ahorraste más de lo que ingresó' : 'Gastaste más de lo que ingresó') : now ? 'Te queda este mes' : 'Saldo del mes';
   $('balance').textContent = money(bal);
   $('totalIn').textContent = money(inc);
   $('totalOut').textContent = money(out);
+  $('splitOut').hidden = !sav;
+  $('totalSpent').textContent = money(out - sav);
   $('totalSav').textContent = money(sav);
+  $('splitIn').hidden = !back;
+  $('totalBack').textContent = money(back);
   const d = new Date(), end = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), left = end - d.getDate() + 1;
   $('perDay').textContent = !list.length ? 'Toca + para registrar tu primer movimiento del mes.'
     : now && bal > 0 ? (left > 1 ? `Te alcanza para ${money(Math.floor(bal / left))} por día hasta el ${end}.` : 'Hoy es el último día del mes.') : '';
 
   const spent = {};
-  for (const m of list) if (m.type === 'egreso') spent[m.cat] = (spent[m.cat] || 0) + m.cents;
+  for (const m of list) if (m.type === 'egreso' || m.type === 'ahorro') spent[m.cat] = (spent[m.cat] || 0) + m.cents;
   const ids = new Set(Object.keys(spent));
   db.cats.forEach(c => { if (c.type === 'egreso' && c.limit && !c.hidden) ids.add(c.id); });
-  const rows = [...ids].map(id => ({ id, cents: spent[id] || 0, limit: db.cats.find(c => c.id === id)?.limit })).sort((a, b) => b.cents - a.cents);
+  const savingIds = new Set(list.filter(m => m.type === 'ahorro').map(m => m.cat));
+  // Los ahorros van al final y sin límite: su limit es una meta, no un tope.
+  const rows = [...ids].map(id => ({ id, cents: spent[id] || 0, saving: savingIds.has(id), limit: savingIds.has(id) ? null : db.cats.find(c => c.id === id)?.limit }))
+    .sort((a, b) => a.saving - b.saving || b.cents - a.cents);
   $('cats').replaceChildren(...(rows.length ? rows.map(r => {
     const base = r.limit || out, pct = base ? Math.round(r.cents / base * 100) : 0, over = r.limit && r.cents > r.limit;
     const text = !r.limit ? `${pct}% de tus egresos` : over ? `⚠ Te pasaste por ${money(r.cents - r.limit)} de un límite de ${money(r.limit)}` : `Te quedan ${money(r.limit - r.cents)} de ${money(r.limit)} (${pct}% usado)`;
     return h('div', { className: 'cat' },
-      h('div', { className: 'line' }, h('span', {}, catName(r.id)), h('b', {}, money(r.cents))),
-      h('div', { className: 'bar' + (over ? ' over' : ''), title: `${catName(r.id)}: ${text}` }, h('i', { style: `width:${Math.min(100, pct)}%` })),
+      h('div', { className: 'line' }, h('span', {}, catName(r.id), r.saving ? savingTag() : null), h('b', {}, money(r.cents))),
+      h('div', { className: 'bar' + (over ? ' over' : r.saving ? ' sav' : ''), title: `${catName(r.id)}: ${text}` }, h('i', { style: `width:${Math.min(100, pct)}%` })),
       h('small', { className: over ? 'over' : '' }, text));
   }) : [h('p', { className: 'empty' }, 'Aquí verás tus egresos por categoría.')]));
 
-  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(month, i - 5)).map(ym => { const l = inMonth(ym); return { ym, inc: sum(l, 'ingreso'), out: sum(l, 'egreso'), sav: netSaved(l) }; });
-  const max = Math.max(1, ...months.flatMap(m => [m.inc, m.out, m.sav]));
+  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(month, i - 5)).map(ym => { return { ym, ...totals(inMonth(ym)) }; });
+  const max = Math.max(1, ...months.flatMap(m => [m.inc, m.out]));
   if (!months.some(m => m.ym === picked)) picked = month;
-  const describe = m => `${monthName(m.ym)}: ingresos ${money(m.inc)}, egresos ${money(m.out)}, ahorro ${money(m.sav)}`;
+  const describe = m => `${monthName(m.ym)}: ingresos ${money(m.inc)}, egresos ${money(m.out)}${m.sav ? ` (${money(m.sav)} son ahorro)` : ''}`;
   const tip = m => { $('trendTip').textContent = describe(m); };
   const current = () => months.find(m => m.ym === picked);
   $('trend').replaceChildren(...months.map(m => h('button', {
     type: 'button', 'aria-pressed': m.ym === picked, 'aria-label': describe(m),
     onclick: e => { picked = m.ym; [...$('trend').children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget)); tip(m); },
     onpointerenter: () => tip(m), onpointerleave: () => tip(current()), onfocus: () => tip(m),
-  }, h('i', { className: 'in', style: `height:${m.inc / max * 100}%` }), h('i', { className: 'out', style: `height:${m.out / max * 100}%` }),
-    h('i', { className: 'sav', style: `height:${Math.max(0, m.sav) / max * 100}%` }),
+  }, h('i', { className: 'in', style: `height:${m.inc / max * 100}%` }), 
+    h('i', { className: 'stack', style: `height:${m.out / max * 100}%` },
+      m.sav ? h('i', { className: 'sav', style: `flex:${m.sav}` }) : null, m.spent ? h('i', { className: 'out', style: `flex:${m.spent}` }) : null),
     h('span', {}, monthName(m.ym, { month: 'short' }).replace('.', '')))));
   tip(current());
   $('trendTable').replaceChildren(h('table', {},
-    h('thead', {}, h('tr', {}, ...['Mes', 'Ingresos', 'Egresos', 'Ahorro'].map(t => h('th', {}, t)))),
+    h('thead', {}, h('tr', {}, ...['Mes', 'Ingresos', 'Egresos', 'De eso, ahorro'].map(t => h('th', {}, t)))),
     h('tbody', {}, ...months.map(m => h('tr', {}, h('th', {}, monthName(m.ym, { month: 'short', year: 'numeric' })), h('td', {}, money(m.inc)), h('td', {}, money(m.out)), h('td', {}, money(m.sav)))))));
 }
 
 const TYPES = {
   egreso: { label: 'Egreso', key: 'out', sign: '-' }, ingreso: { label: 'Ingreso', key: 'in', sign: '+' },
-  ahorro: { label: 'Ahorro', key: 'sav', sign: '+' }, retiro: { label: 'Retiro de ahorro', key: 'sav', sign: '-' },
+  ahorro: { label: 'Ahorro', key: 'sav', sign: '-' }, retiro: { label: 'Retiro de ahorro', key: 'sav', sign: '+' },
 };
-// El signo de un ahorro solo se muestra en su apartado (extra): en la lista del mes se leería como ingreso o egreso.
+const savingTag = () => h('em', { className: 'tag' }, 'Ahorro');
+// En el mes, ahorrar resta; en el apartado Ahorros (extra) suma a lo guardado.
 function moveRow(m, extra) {
-  const t = TYPES[m.type], about = [m.note ? catName(m.cat) : null, m.note && catType(m.type) !== 'ahorro' ? null : t.label, extra].filter(Boolean).join(', ');
+  const t = TYPES[m.type], saving = catType(m.type) === 'ahorro';
+  const label = m.type === 'ahorro' && !extra ? 'Egreso' : t.label, sign = !saving || !extra ? t.sign : m.type === 'ahorro' ? '+' : '-';
+  const about = [m.note ? catName(m.cat) : null, m.note && !saving ? null : label, extra].filter(Boolean).join(', ');
   return h('li', {}, h('button', { className: 'mv', type: 'button', onclick: () => openSheet(m) },
-    h('span', {}, m.note || catName(m.cat), h('small', {}, about)),
-    h('b', {}, h('i', { className: 'key ' + t.key }), (extra || catType(m.type) !== 'ahorro' ? t.sign : '') + money(m.cents))));
+    h('span', {}, m.note || catName(m.cat), saving && !extra ? savingTag() : null, h('small', {}, about)),
+    h('b', {}, h('i', { className: 'key ' + t.key }), sign + money(m.cents))));
 }
 const newest = (a, b) => b.date.localeCompare(a.date) || b.created - a.created;
 
 function renderList() {
   const q = fold($('q').value), type = $('ftype').value;
-  const list = inMonth(month).filter(m => (!type || catType(m.type) === type) && (!q || fold(m.note + ' ' + catName(m.cat)).includes(q)))
+  const list = inMonth(month).filter(m => (!type || { egreso: ['egreso', 'ahorro'], ingreso: ['ingreso', 'retiro'], ahorro: ['ahorro', 'retiro'] }[type].includes(m.type)) && (!q || fold(m.note + ' ' + catName(m.cat)).includes(q)))
     .sort(newest);
   const days = new Map();
   list.forEach(m => days.set(m.date, [...(days.get(m.date) || []), m]));
@@ -439,7 +454,7 @@ $('csv').addEventListener('click', () => {
   if (!db.moves.length) return toast('Todavía no hay movimientos para exportar.');
   // El apóstrofo evita que Excel ejecute como fórmula una nota que empiece con =, +, - o @.
   const cell = v => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-  const rows = [...db.moves].sort((a, b) => a.date.localeCompare(b.date)).map(m => [m.date, cell(m.type), cell(catName(m.cat)), cell(m.note), plain(m.cents)].join(','));
+  const rows = [...db.moves].sort((a, b) => a.date.localeCompare(b.date)).map(m => [m.date, cell({ ahorro: 'egreso (ahorro)', retiro: 'ingreso (retiro de ahorro)' }[m.type] || m.type), cell(catName(m.cat)), cell(m.note), plain(m.cents)].join(','));
   download(`presupuesto-${today()}.csv`, 'text/csv', '\ufeff' + ['Fecha,Tipo,Categoría,Nota,Monto', ...rows].join('\r\n'));
 });
 $('restore').addEventListener('change', async e => {

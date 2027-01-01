@@ -29,9 +29,10 @@
       <p class="hero-num" id="balance"></p>
       <p class="hero-sub" id="perDay"></p>
       <dl>
-        <div><dt><i class="key in"></i>Ingresos</dt><dd id="totalIn"></dd></div>
-        <div><dt><i class="key out"></i>Egresos</dt><dd id="totalOut"></dd></div>
-        <div><dt><i class="key sav"></i>Ahorro</dt><dd id="totalSav"></dd></div>
+        <div><dt><i class="key in"></i>Ingresos</dt><dd id="totalIn"></dd>
+          <dd class="split" id="splitIn"><span><i class="key sav"></i>Retiro de ahorro</span><span id="totalBack"></span></dd></div>
+        <div><dt><i class="key out"></i>Egresos</dt><dd id="totalOut"></dd>
+          <dd class="split" id="splitOut"><span><i class="key out"></i>Gastos</span><span id="totalSpent"></span><span><i class="key sav"></i>Ahorro</span><span id="totalSav"></span></dd></div>
       </dl>
     </div>
     <div class="cols">
@@ -41,7 +42,7 @@
       </div>
       <div class="card">
         <h2>Últimos 6 meses</h2>
-        <div class="legend"><span><i class="key in"></i>Ingresos</span><span><i class="key out"></i>Egresos</span><span><i class="key sav"></i>Ahorro</span></div>
+        <div class="legend"><span><i class="key in"></i>Ingresos</span><span><i class="key out"></i>Gastos</span><span><i class="key sav"></i>Ahorro</span></div>
         <div id="trend" class="trend"></div>
         <p id="trendTip" class="tip" aria-live="polite"></p>
         <details><summary>Ver como tabla</summary><div id="trendTable"></div></details>
@@ -53,7 +54,7 @@
     <div class="filters">
       <input type="search" id="q" placeholder="Buscar por nota o categoría" aria-label="Buscar movimientos">
       <select id="ftype" aria-label="Tipo de movimiento">
-        <option value="">Todos</option><option value="egreso">Egresos</option><option value="ingreso">Ingresos</option><option value="ahorro">Ahorros</option>
+        <option value="">Todos</option><option value="egreso">Egresos</option><option value="ingreso">Ingresos</option><option value="ahorro">Solo ahorros</option>
       </select>
     </div>
     <div id="list"></div>
