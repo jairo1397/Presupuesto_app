@@ -24,6 +24,7 @@
   <a id="cloudWarn" class="notice" href="#ajustes" hidden>Tus datos no se están sincronizando. Toca para revisar.</a>
 
   <section data-view="resumen">
+    <a id="overAlert" class="notice" href="#presupuesto" hidden></a>
     <div class="hero">
       <p class="hero-label" id="balanceLabel"></p>
       <p class="hero-num" id="balance"></p>
@@ -85,24 +86,34 @@
   </section>
 
   <section data-view="presupuesto" hidden>
-    <div class="card">
-      <h2>Límite mensual por categoría</h2>
-      <p class="hint">Se aplica a todos los meses. Déjalo vacío si no quieres un límite.</p>
-      <div id="limits"></div>
-      <p class="sum"><span>Total presupuestado</span><b id="limitTotal"></b></p>
+    <div class="hero">
+      <p class="hero-label" id="budgetLabel"></p>
+      <p class="hero-num" id="budgetLeft"></p>
+      <div class="bar" id="budgetBar"><i></i></div>
+      <p class="hero-sub" id="budgetUsed"></p>
     </div>
-    <div class="card">
-      <h2>Categorías de ingreso</h2>
-      <div id="inCats"></div>
-    </div>
-    <form class="card" id="catForm">
-      <h2>Nueva categoría</h2>
-      <div class="row">
-        <input id="catName" maxlength="30" placeholder="Nombre" aria-label="Nombre de la categoría" required>
-        <select id="catType" aria-label="Tipo de categoría"><option value="egreso">Egreso</option><option value="ingreso">Ingreso</option></select>
+    <div class="cols">
+      <div class="card" id="limitsCard">
+        <h2>Tus límites</h2>
+        <div id="limits"></div>
       </div>
-      <button class="btn">Agregar categoría</button>
-    </form>
+      <div class="card" id="freeCard">
+        <h2>Sin límite</h2>
+        <div id="free"></div>
+      </div>
+      <form class="card" id="catForm">
+        <h2>Nueva categoría</h2>
+        <div class="row">
+          <input id="catName" maxlength="30" placeholder="Nombre" aria-label="Nombre de la categoría" required>
+          <select id="catType" aria-label="Tipo de categoría"><option value="egreso">Egreso</option><option value="ingreso">Ingreso</option></select>
+        </div>
+        <button class="btn">Agregar categoría</button>
+      </form>
+      <details class="card fold">
+        <summary>Categorías de ingreso</summary>
+        <div id="inCats"></div>
+      </details>
+    </div>
   </section>
 
   <section data-view="ajustes" hidden>
@@ -168,6 +179,7 @@
     <label class="amount"><span>S/</span><input id="amount" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Monto en soles" aria-describedby="amountErr" autofocus></label>
     <p class="err" id="amountErr" role="alert"></p>
     <div class="chips" id="chips" role="radiogroup" aria-label="Categoría"></div>
+    <p id="limitHint" class="limit-hint" aria-live="polite" hidden></p>
     <div class="row">
       <input id="note" maxlength="80" placeholder="Nota (opcional)" aria-label="Nota" autocomplete="off">
       <input id="date" type="date" aria-label="Fecha" required>
@@ -176,6 +188,21 @@
     <div class="row">
       <button type="button" class="btn danger" id="del">Eliminar</button>
       <button type="button" class="btn" id="cancel">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="limitSheet" aria-labelledby="limitTitle">
+  <form id="limitForm" novalidate>
+    <h2 id="limitTitle"></h2>
+    <label class="amount"><span>S/</span><input id="limitAmount" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Límite mensual en soles" aria-describedby="limitErr" autofocus></label>
+    <p class="err" id="limitErr" role="alert"></p>
+    <p class="hint" id="limitHelp"></p>
+    <button class="btn primary">Guardar límite</button>
+    <button type="button" class="btn" id="limitClear">Quitar límite</button>
+    <div class="row">
+      <button type="button" class="btn danger" id="limitHide">Quitar categoría</button>
+      <button type="button" class="btn" id="limitCancel">Cancelar</button>
     </div>
   </form>
 </dialog>

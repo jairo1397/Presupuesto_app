@@ -118,7 +118,7 @@ let cloud = null;
 let status = { state: 'off', user: null, ready: false };
 const byOrder = list => [...list].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 // No redibuja mientras se escribe un límite, para no borrar lo que se está tecleando.
-const refresh = () => { if (!document.activeElement?.closest('#limits input, #goals input')) render(); };
+const refresh = () => { if (!document.activeElement?.closest('#goals input')) render(); };
 const bridge = {
   db: () => { if (!memoryOnly) db = load(); return db; },
   toast: (...a) => toast(...a),
@@ -200,9 +200,9 @@ function render() {
   const view = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'resumen';
   document.querySelectorAll('[data-view]').forEach(s => { s.hidden = s.dataset.view !== view; });
   document.querySelectorAll('nav a, #gear').forEach(a => a.hash === '#' + view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  const monthly = view === 'resumen' || view === 'movimientos';
+  const monthly = ['resumen', 'movimientos', 'presupuesto'].includes(view);
   $('prev').style.visibility = $('next').style.visibility = monthly ? '' : 'hidden';
-  $('month').textContent = monthly ? monthName(month) : { ahorros: 'Ahorros', presupuesto: 'Presupuesto', ajustes: 'Ajustes' }[view];
+  $('month').textContent = monthly ? monthName(month) : { ahorros: 'Ahorros', ajustes: 'Ajustes' }[view];
   $('notice').hidden = !memoryOnly;
   $('notice').textContent = 'Este navegador no permite guardar datos aquí. Puedes probar la app, pero lo que registres se perderá al cerrarla.';
   ({ resumen: renderSummary, movimientos: renderList, ahorros: renderSavings, presupuesto: renderBudget, ajustes: renderSettings })[view]();
@@ -223,6 +223,11 @@ function renderSummary() {
   const d = new Date(), end = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), left = end - d.getDate() + 1;
   $('perDay').textContent = !list.length ? 'Toca + para registrar tu primer movimiento del mes.'
     : now && bal > 0 ? (left > 1 ? `Te alcanza para ${money(Math.floor(bal / left))} por día hasta el ${end}.` : 'Hoy es el último día del mes.') : '';
+
+  const overs = overLimit(month);
+  $('overAlert').hidden = !overs.length;
+  $('overAlert').textContent = overs.length === 1 ? `⚠ Te pasaste por ${money(overs[0].by)} de tu límite en ${overs[0].name}.`
+    : `⚠ Te pasaste de tu límite en ${overs.length} categorías: ${overs.map(c => c.name).join(', ')}.`;
 
   const spent = {};
   for (const m of list) if (m.type === 'egreso' || m.type === 'ahorro') spent[m.cat] = (spent[m.cat] || 0) + m.cents;
@@ -290,18 +295,19 @@ function renderList() {
 }
 
 const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+function hideCategory(c) {
+  if (show(c.type).length < 2) return toast('Necesitas al menos una categoría de cada tipo.');
+  if (c.type === 'ahorro' && savedIn(c.id) > 0) return toast(`Primero retira o mueve los ${money(savedIn(c.id))} que tienes en ${c.name}.`);
+  change(d => { d.cats.find(x => x.id === c.id).hidden = true; });
+  toast(`Quitaste ${c.name}. Sus movimientos se conservan.`, 'Deshacer', () => change(d => { delete d.cats.find(x => x.id === c.id).hidden; }));
+}
 function removeBtn(c) {
-  const b = h('button', { type: 'button', className: 'icon', 'aria-label': `Quitar ${c.name}`, onclick: () => {
-    if (db.cats.filter(x => x.type === c.type && !x.hidden).length < 2) return toast('Necesitas al menos una categoría de cada tipo.');
-    if (c.type === 'ahorro' && savedIn(c.id) > 0) return toast(`Primero retira o mueve los ${money(savedIn(c.id))} que tienes en ${c.name}.`);
-    change(d => { d.cats.find(x => x.id === c.id).hidden = true; });
-    toast(`Quitaste ${c.name}. Sus movimientos se conservan.`, 'Deshacer', () => change(d => { delete d.cats.find(x => x.id === c.id).hidden; }));
-  } });
+  const b = h('button', { type: 'button', className: 'icon', 'aria-label': `Quitar ${c.name}`, onclick: () => hideCategory(c) });
   b.innerHTML = X;
   return b;
 }
 const show = t => db.cats.filter(c => c.type === t && !c.hidden);
-// Campo del límite de una categoría, o de la meta si es de ahorro.
+// Campo de la meta de un ahorro.
 const limitInput = (c, label, after) => h('input', { inputMode: 'decimal', value: c.limit ? plain(c.limit) : '', placeholder: 'S/', 'aria-label': label, onchange: e => {
   const text = e.target.value.trim(), cents = text ? parseMoney(text) : null;
   if (text && !cents) { e.target.value = c.limit ? plain(c.limit) : ''; return toast('Escribe un monto mayor que cero.'); }
@@ -333,13 +339,64 @@ function renderSavings() {
     : h('p', { className: 'empty' }, 'Todavía no has guardado nada. Toca Ahorrar para empezar.'));
 }
 
+// Gasto de una categoría en un mes. skip deja fuera el movimiento que se está editando.
+const spentIn = (id, ym, skip) => sum(inMonth(ym).filter(m => m.cat === id && m.id !== skip), 'egreso');
+const overLimit = ym => show('egreso').filter(c => c.limit).map(c => ({ ...c, by: spentIn(c.id, ym) - c.limit })).filter(c => c.by > 0);
+
 function renderBudget() {
-  $('limits').replaceChildren(...show('egreso').map(c => h('div', { className: 'lim' }, h('span', {}, c.name),
-    limitInput(c, `Límite mensual de ${c.name}`, limitTotal), removeBtn(c))));
+  const rows = show('egreso').map(c => ({ ...c, spent: spentIn(c.id, month) }));
+  const limited = rows.filter(c => c.limit).sort((a, b) => b.spent / b.limit - a.spent / a.limit), free = rows.filter(c => !c.limit).sort((a, b) => b.spent - a.spent);
+  const total = limited.reduce((t, c) => t + c.limit, 0), used = limited.reduce((t, c) => t + c.spent, 0), left = total - used;
+  $('budgetLabel').textContent = !total ? 'Tu presupuesto' : left < 0 ? 'Te pasaste de tu presupuesto por' : 'Te queda de tu presupuesto';
+  $('budgetLeft').textContent = total ? money(Math.abs(left)) : 'Sin límites';
+  $('budgetBar').hidden = !total;
+  $('budgetBar').className = 'bar' + (left < 0 ? ' over' : '');
+  $('budgetBar').firstElementChild.style.width = (total ? Math.min(100, used / total * 100) : 0) + '%';
+  $('budgetUsed').textContent = total ? `Gastaste ${money(used)} de ${money(total)} (${Math.round(used / total * 100)}%).` : 'Ponle un límite a una categoría y aquí verás cuánto te queda cada mes.';
+  $('limitsCard').hidden = !limited.length;
+  $('limits').replaceChildren(...limited.map(c => {
+    const pct = Math.round(c.spent / c.limit * 100), over = c.spent > c.limit, near = !over && c.spent >= c.limit * .8;
+    const text = over ? `⚠ Te pasaste por ${money(c.spent - c.limit)}` : c.spent === c.limit ? '⚠ Llegaste al límite' : near ? `⚠ Cerca del límite, te quedan ${money(c.limit - c.spent)}` : `Te quedan ${money(c.limit - c.spent)}`;
+    return h('button', { type: 'button', className: 'limit', onclick: () => openLimit(c.id) },
+      h('span', { className: 'line' }, h('b', {}, c.name), h('span', {}, h('b', {}, money(c.spent)), ` de ${money(c.limit)}`)),
+      h('span', { className: 'bar' + (over ? ' over' : '') }, h('i', { style: `width:${Math.min(100, pct)}%` })),
+      h('span', { className: 'line note' + (over ? ' over' : near ? ' near' : '') }, h('span', {}, text), h('span', {}, `${pct}%`)));
+  }));
+  $('freeCard').hidden = !free.length;
+  $('free').replaceChildren(...free.map(c => h('button', { type: 'button', className: 'limit free', onclick: () => openLimit(c.id) },
+    h('span', {}, c.name, h('small', {}, c.spent ? `Gastaste ${money(c.spent)}` : 'Sin gastos en el mes')), h('span', { className: 'set' }, 'Poner límite'))));
   $('inCats').replaceChildren(...show('ingreso').map(c => h('div', { className: 'lim nolimit' }, h('span', {}, c.name), removeBtn(c))));
-  limitTotal();
 }
-const limitTotal = () => { $('limitTotal').textContent = money(db.cats.reduce((t, c) => t + (c.type === 'egreso' && !c.hidden && c.limit || 0), 0)); };
+
+let limitOf = null;
+function openLimit(id) {
+  const c = db.cats.find(x => x.id === id), last = spentIn(id, shiftMonth(month, -1));
+  limitOf = id;
+  $('limitTitle').textContent = `Límite mensual de ${c.name}`;
+  $('limitAmount').value = c.limit ? plain(c.limit) : '';
+  $('limitErr').textContent = '';
+  $('limitHelp').textContent = `En ${monthName(month)} llevas ${money(spentIn(id, month))}` + (last ? ` y el mes anterior gastaste ${money(last)}.` : '.') + ' El límite se aplica a todos los meses.';
+  $('limitClear').hidden = !c.limit;
+  $('limitSheet').showModal();
+  $('limitAmount').focus();
+}
+function setLimit(cents) {
+  const name = catName(limitOf);
+  $('limitSheet').close();
+  change(d => { const c = d.cats.find(x => x.id === limitOf); if (c) c.limit = cents; });
+  toast(cents ? `Tu límite en ${name} es ${money(cents)} al mes.` : `Quitaste el límite de ${name}.`);
+}
+$('limitForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const cents = parseMoney($('limitAmount').value);
+  if (!cents) { $('limitErr').textContent = 'Escribe un monto mayor que cero, por ejemplo 300.'; return $('limitAmount').focus(); }
+  setLimit(cents);
+});
+$('limitAmount').addEventListener('input', () => { $('limitErr').textContent = ''; });
+$('limitClear').addEventListener('click', () => setLimit(null));
+$('limitHide').addEventListener('click', () => { $('limitSheet').close(); hideCategory(db.cats.find(c => c.id === limitOf)); });
+$('limitCancel').addEventListener('click', () => $('limitSheet').close());
+$('limitSheet').addEventListener('click', e => { if (e.target === $('limitSheet')) $('limitSheet').close(); });
 
 function renderSettings() {
   renderCloud();
@@ -362,6 +419,16 @@ function renderChips(selected) {
   $('way').hidden = catType(type) !== 'ahorro';
   $('save').textContent = editing ? 'Guardar cambios' : type === 'retiro' ? 'Retirar de mis ahorros' : `Guardar ${type}`;
 }
+// Avisa mientras se escribe cuánto queda del límite, antes de guardar.
+function renderLimitHint() {
+  const f = $('moveForm').elements, c = formType() === 'egreso' && db.cats.find(x => x.id === f.cat?.value), ym = $('date').value.slice(0, 7);
+  $('limitHint').hidden = !(c && c.limit && ym);
+  if ($('limitHint').hidden) return;
+  const left = c.limit - spentIn(c.id, ym, editing), cents = parseMoney($('amount').value) || 0, over = cents > left;
+  $('limitHint').className = 'limit-hint' + (over ? ' over' : '');
+  $('limitHint').textContent = !over ? `Te quedan ${money(left - cents)} de tu límite en ${c.name}${cents ? ' después de este egreso' : ''}.`
+    : cents ? `⚠ Con este egreso te pasas por ${money(cents - left)} de tu límite en ${c.name}.` : `⚠ Ya te pasaste por ${money(-left)} de tu límite en ${c.name}.`;
+}
 function openSheet(m = {}) {
   editing = m.id || null;
   $('moveForm').elements.type.value = catType(m.type || 'egreso');
@@ -373,14 +440,16 @@ function openSheet(m = {}) {
   $('date').value = m.date || today();
   $('del').hidden = !editing;
   renderChips(m.cat);
+  renderLimitHint();
   if (!$('sheet').open) $('sheet').showModal();
   $('amount').focus();
 }
 $('moveForm').addEventListener('change', e => { if (e.target.name === 'type') renderChips();
   if (e.target.name === 'way') renderChips($('moveForm').elements.cat.value);
   $('amountErr').textContent = '';
+  renderLimitHint();
 });
-$('amount').addEventListener('input', () => { $('amountErr').textContent = ''; });
+$('amount').addEventListener('input', () => { $('amountErr').textContent = ''; renderLimitHint(); });
 $('moveForm').addEventListener('submit', e => {
   e.preventDefault();
   const cents = parseMoney($('amount').value);
@@ -400,7 +469,8 @@ $('moveForm').addEventListener('submit', e => {
     if (old) Object.assign(old, m); else d.moves.push({ id, ...m, created: Date.now() });
   });
   const verb = !isNew ? 'Actualizaste' : { ahorro: 'Ahorraste', retiro: 'Retiraste' }[m.type] || 'Registraste';
-  const text = `${verb} ${money(cents)} ${m.type === 'retiro' ? 'de' : 'en'} ${catName(m.cat)}.`;
+  const passed = m.type === 'egreso' && overLimit(month).find(c => c.id === m.cat);
+  const text = `${verb} ${money(cents)} ${m.type === 'retiro' ? 'de' : 'en'} ${catName(m.cat)}.` + (passed ? ` ⚠ Te pasaste del límite por ${money(passed.by)}.` : '');
   if (!saved) toast('No se pudo guardar en este dispositivo. Descarga una copia desde Ajustes.');
   else if (isNew) toast(text, 'Deshacer', () => change(d => { d.moves = d.moves.filter(x => x.id !== id); }));
   else toast(text);

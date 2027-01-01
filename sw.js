@@ -1,5 +1,5 @@
 // Abre al instante desde la copia local y se actualiza en segundo plano.
-const CACHE = 'presupuesto-v7';
+const CACHE = 'presupuesto-v8';
 const FILES = ['./', 'app.css', 'app.js', 'cloud.js', 'firebase-config.js',
   'vendor/firebase-app.js', 'vendor/firebase-auth.js', 'vendor/firebase-firestore-lite.js', 'figtree.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {
