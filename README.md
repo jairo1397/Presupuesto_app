@@ -34,7 +34,7 @@ El APK se descarga desde **Ajustes > Descargar widget** (`descargas/registro-rap
 
 | Parámetro | Ejemplo |
 | --- | --- |
-| `registrar` | `egreso` o `ingreso` |
+| `registrar` | `egreso`, `ingreso` o `ahorro` |
 | `monto` (opcional) | `12.50` |
 | `categoria` (opcional) | `comida` |
 | `nota` (opcional) | `menú` |

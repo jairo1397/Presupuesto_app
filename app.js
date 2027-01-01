@@ -47,9 +47,14 @@ const defaults = () => ({
   cats: [
     ...['Comida', 'Transporte', 'Casa', 'Servicios', 'Salud', 'Compras', 'Salidas', 'Otros'].map(name => ({ id: fold(name), name, type: 'egreso', limit: null })),
     ...['Sueldo', 'Trabajo extra', 'Otros ingresos'].map(name => ({ id: fold(name).replace(/ /g, '-'), name, type: 'ingreso', limit: null })),
+    ...savingCats(),
   ],
 });
-const isType = t => t === 'egreso' || t === 'ingreso';
+// En las categorías de ahorro, limit es la meta. Guardar suma al ahorro ('ahorro') y sacar resta ('retiro').
+const savingCats = () => ['Ahorro general', 'Emergencias'].map(name => ({ id: fold(name).replace(/ /g, '-'), name, type: 'ahorro', limit: null }));
+const isType = t => ['egreso', 'ingreso', 'ahorro'].includes(t);
+const isMove = t => isType(t) || t === 'retiro';
+const catType = t => t === 'retiro' ? 'ahorro' : t;
 const isDay = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && isoDay(parseDay(s)) === s;
 const okId = s => typeof s === 'string' && /^[^/]{1,60}$/.test(s);
 const okCents = c => Number.isInteger(c) && c > 0;
@@ -58,7 +63,7 @@ function clean(raw) {
   if (!raw || !Array.isArray(raw.moves) || !Array.isArray(raw.cats)) return null;
   const cats = raw.cats.filter(c => c && okId(c.id) && typeof c.name === 'string' && isType(c.type))
     .map(c => ({ id: c.id, name: c.name.slice(0, 30), type: c.type, limit: okCents(c.limit) ? c.limit : null, ...(c.hidden ? { hidden: true } : {}) }));
-  const moves = raw.moves.filter(m => m && okId(m.id) && isType(m.type) && okCents(m.cents) && isDay(m.date) && typeof m.cat === 'string')
+  const moves = raw.moves.filter(m => m && okId(m.id) && isMove(m.type) && okCents(m.cents) && isDay(m.date) && typeof m.cat === 'string')
     .map(m => ({ id: m.id, type: m.type, cents: m.cents, cat: m.cat, note: String(m.note || '').slice(0, 80), date: m.date, created: Number(m.created) || 0 }));
   const pending = Object.fromEntries(Object.entries(raw.pending || {}).filter(([k, v]) => /^[^/]+\/[^/]+$/.test(k) && typeof v === 'string'));
   return { moves, cats, lastBackup: Number(raw.lastBackup) || null, uid: typeof raw.uid === 'string' ? raw.uid : null, pending };
@@ -74,6 +79,13 @@ function load() {
   return defaults();
 }
 let db = load();
+// Agrega las categorías de ahorro a los datos creados antes de que existieran.
+function addSavingCats() {
+  const missing = savingCats().filter(c => !db.cats.some(x => x.id === c.id));
+  db.cats.push(...missing);
+  return missing;
+}
+if (addSavingCats().length) save();
 
 // Cada dato tiene una clave "documento/id" que indica dónde se guarda en Firestore.
 const moveKey = m => `${m.date.slice(0, 7)}/${m.id}`;
@@ -106,7 +118,7 @@ let cloud = null;
 let status = { state: 'off', user: null, ready: false };
 const byOrder = list => [...list].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 // No redibuja mientras se escribe un límite, para no borrar lo que se está tecleando.
-const refresh = () => { if (!document.activeElement?.closest('#limits')) render(); };
+const refresh = () => { if (!document.activeElement?.closest('#limits input, #goals input')) render(); };
 const bridge = {
   db: () => { if (!memoryOnly) db = load(); return db; },
   toast: (...a) => toast(...a),
@@ -143,6 +155,7 @@ const bridge = {
     db.moves = next.filter(([k]) => !k.startsWith('categorias/')).map(([, m]) => m);
     const cats = byOrder(next.filter(([k]) => k.startsWith('categorias/')).map(([, c]) => c)).map(({ order, ...c }) => c);
     if (cats.length) db.cats = cats;
+    mark(db, addSavingCats().map(catKey));
     save();
     refresh();
   },
@@ -169,31 +182,36 @@ function renderCloud() {
 let month = today().slice(0, 7);
 let picked = null;
 let editing = null;
-const views = ['resumen', 'movimientos', 'presupuesto', 'ajustes'];
+const views = ['resumen', 'movimientos', 'ahorros', 'presupuesto', 'ajustes'];
 const catName = id => db.cats.find(c => c.id === id)?.name || 'Sin categoría';
 const sum = (list, type) => list.reduce((t, m) => t + (m.type === type ? m.cents : 0), 0);
+const netSaved = list => sum(list, 'ahorro') - sum(list, 'retiro');
+// Lo que queda para gastar: el ahorro no es un egreso, pero ese dinero ya está apartado.
+const net = list => sum(list, 'ingreso') - sum(list, 'egreso') - netSaved(list);
+const savedIn = id => netSaved(db.moves.filter(m => m.cat === id));
 const inMonth = ym => db.moves.filter(m => m.date.startsWith(ym));
 const monthName = (ym, opt = { month: 'long', year: 'numeric' }) => parseDay(ym).toLocaleDateString('es-PE', opt);
 
 function render() {
   const view = views.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'resumen';
   document.querySelectorAll('[data-view]').forEach(s => { s.hidden = s.dataset.view !== view; });
-  document.querySelectorAll('nav a').forEach(a => a.hash === '#' + view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.querySelectorAll('nav a, #gear').forEach(a => a.hash === '#' + view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const monthly = view === 'resumen' || view === 'movimientos';
   $('prev').style.visibility = $('next').style.visibility = monthly ? '' : 'hidden';
-  $('month').textContent = monthly ? monthName(month) : view === 'ajustes' ? 'Ajustes' : 'Presupuesto';
+  $('month').textContent = monthly ? monthName(month) : { ahorros: 'Ahorros', presupuesto: 'Presupuesto', ajustes: 'Ajustes' }[view];
   $('notice').hidden = !memoryOnly;
   $('notice').textContent = 'Este navegador no permite guardar datos aquí. Puedes probar la app, pero lo que registres se perderá al cerrarla.';
-  ({ resumen: renderSummary, movimientos: renderList, presupuesto: renderBudget, ajustes: renderSettings })[view]();
+  ({ resumen: renderSummary, movimientos: renderList, ahorros: renderSavings, presupuesto: renderBudget, ajustes: renderSettings })[view]();
 }
 
 function renderSummary() {
-  const list = inMonth(month), inc = sum(list, 'ingreso'), out = sum(list, 'egreso'), bal = inc - out;
+  const list = inMonth(month), inc = sum(list, 'ingreso'), out = sum(list, 'egreso'), sav = netSaved(list), bal = net(list);
   const now = month === today().slice(0, 7);
-  $('balanceLabel').textContent = bal < 0 ? 'Gastaste más de lo que ingresó' : now ? 'Te queda este mes' : 'Saldo del mes';
+  $('balanceLabel').textContent = bal < 0 ? (sav > 0 ? 'Gastaste y ahorraste más de lo que ingresó' : 'Gastaste más de lo que ingresó') : now ? 'Te queda este mes' : 'Saldo del mes';
   $('balance').textContent = money(bal);
   $('totalIn').textContent = money(inc);
   $('totalOut').textContent = money(out);
+  $('totalSav').textContent = money(sav);
   const d = new Date(), end = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(), left = end - d.getDate() + 1;
   $('perDay').textContent = !list.length ? 'Toca + para registrar tu primer movimiento del mes.'
     : now && bal > 0 ? (left > 1 ? `Te alcanza para ${money(Math.floor(bal / left))} por día hasta el ${end}.` : 'Hoy es el último día del mes.') : '';
@@ -212,34 +230,47 @@ function renderSummary() {
       h('small', { className: over ? 'over' : '' }, text));
   }) : [h('p', { className: 'empty' }, 'Aquí verás tus egresos por categoría.')]));
 
-  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(month, i - 5)).map(ym => { const l = inMonth(ym); return { ym, inc: sum(l, 'ingreso'), out: sum(l, 'egreso') }; });
-  const max = Math.max(1, ...months.flatMap(m => [m.inc, m.out]));
+  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(month, i - 5)).map(ym => { const l = inMonth(ym); return { ym, inc: sum(l, 'ingreso'), out: sum(l, 'egreso'), sav: netSaved(l) }; });
+  const max = Math.max(1, ...months.flatMap(m => [m.inc, m.out, m.sav]));
   if (!months.some(m => m.ym === picked)) picked = month;
-  const tip = m => { $('trendTip').textContent = `${monthName(m.ym)}: ingresos ${money(m.inc)}, egresos ${money(m.out)}`; };
+  const describe = m => `${monthName(m.ym)}: ingresos ${money(m.inc)}, egresos ${money(m.out)}, ahorro ${money(m.sav)}`;
+  const tip = m => { $('trendTip').textContent = describe(m); };
   const current = () => months.find(m => m.ym === picked);
   $('trend').replaceChildren(...months.map(m => h('button', {
-    type: 'button', 'aria-pressed': m.ym === picked, 'aria-label': `${monthName(m.ym)}: ingresos ${money(m.inc)}, egresos ${money(m.out)}`,
+    type: 'button', 'aria-pressed': m.ym === picked, 'aria-label': describe(m),
     onclick: e => { picked = m.ym; [...$('trend').children].forEach(b => b.setAttribute('aria-pressed', b === e.currentTarget)); tip(m); },
     onpointerenter: () => tip(m), onpointerleave: () => tip(current()), onfocus: () => tip(m),
   }, h('i', { className: 'in', style: `height:${m.inc / max * 100}%` }), h('i', { className: 'out', style: `height:${m.out / max * 100}%` }),
+    h('i', { className: 'sav', style: `height:${Math.max(0, m.sav) / max * 100}%` }),
     h('span', {}, monthName(m.ym, { month: 'short' }).replace('.', '')))));
   tip(current());
   $('trendTable').replaceChildren(h('table', {},
-    h('thead', {}, h('tr', {}, ...['Mes', 'Ingresos', 'Egresos'].map(t => h('th', {}, t)))),
-    h('tbody', {}, ...months.map(m => h('tr', {}, h('th', {}, monthName(m.ym, { month: 'short', year: 'numeric' })), h('td', {}, money(m.inc)), h('td', {}, money(m.out)))))));
+    h('thead', {}, h('tr', {}, ...['Mes', 'Ingresos', 'Egresos', 'Ahorro'].map(t => h('th', {}, t)))),
+    h('tbody', {}, ...months.map(m => h('tr', {}, h('th', {}, monthName(m.ym, { month: 'short', year: 'numeric' })), h('td', {}, money(m.inc)), h('td', {}, money(m.out)), h('td', {}, money(m.sav)))))));
 }
+
+const TYPES = {
+  egreso: { label: 'Egreso', key: 'out', sign: '-' }, ingreso: { label: 'Ingreso', key: 'in', sign: '+' },
+  ahorro: { label: 'Ahorro', key: 'sav', sign: '+' }, retiro: { label: 'Retiro de ahorro', key: 'sav', sign: '-' },
+};
+// El signo de un ahorro solo se muestra en su apartado (extra): en la lista del mes se leería como ingreso o egreso.
+function moveRow(m, extra) {
+  const t = TYPES[m.type], about = [m.note ? catName(m.cat) : null, m.note && catType(m.type) !== 'ahorro' ? null : t.label, extra].filter(Boolean).join(', ');
+  return h('li', {}, h('button', { className: 'mv', type: 'button', onclick: () => openSheet(m) },
+    h('span', {}, m.note || catName(m.cat), h('small', {}, about)),
+    h('b', {}, h('i', { className: 'key ' + t.key }), (extra || catType(m.type) !== 'ahorro' ? t.sign : '') + money(m.cents))));
+}
+const newest = (a, b) => b.date.localeCompare(a.date) || b.created - a.created;
 
 function renderList() {
   const q = fold($('q').value), type = $('ftype').value;
-  const list = inMonth(month).filter(m => (!type || m.type === type) && (!q || fold(m.note + ' ' + catName(m.cat)).includes(q)))
-    .sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+  const list = inMonth(month).filter(m => (!type || catType(m.type) === type) && (!q || fold(m.note + ' ' + catName(m.cat)).includes(q)))
+    .sort(newest);
   const days = new Map();
   list.forEach(m => days.set(m.date, [...(days.get(m.date) || []), m]));
   $('list').replaceChildren(...(list.length ? [...days].map(([day, ms]) => h('div', { className: 'day' },
-    h('h3', {}, h('span', {}, parseDay(day).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' })), h('span', {}, money(sum(ms, 'ingreso') - sum(ms, 'egreso')))),
-    h('ul', {}, ...ms.map(m => h('li', {}, h('button', { className: 'mv', type: 'button', onclick: () => openSheet(m) },
-      h('span', {}, m.note || catName(m.cat), h('small', {}, m.note ? catName(m.cat) : m.type === 'ingreso' ? 'Ingreso' : 'Egreso')),
-      h('b', {}, h('i', { className: 'key ' + (m.type === 'ingreso' ? 'in' : 'out') }), (m.type === 'ingreso' ? '+' : '-') + money(m.cents)))))))) 
+    h('h3', {}, h('span', {}, parseDay(day).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' })), h('span', {}, money(net(ms)))),
+    h('ul', {}, ...ms.map(m => moveRow(m)))))
     : [h('p', { className: 'empty' }, q || type ? 'Ningún movimiento coincide con tu búsqueda.' : 'No hay movimientos en este mes.')]));
 }
 
@@ -247,23 +278,49 @@ const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L
 function removeBtn(c) {
   const b = h('button', { type: 'button', className: 'icon', 'aria-label': `Quitar ${c.name}`, onclick: () => {
     if (db.cats.filter(x => x.type === c.type && !x.hidden).length < 2) return toast('Necesitas al menos una categoría de cada tipo.');
+    if (c.type === 'ahorro' && savedIn(c.id) > 0) return toast(`Primero retira o mueve los ${money(savedIn(c.id))} que tienes en ${c.name}.`);
     change(d => { d.cats.find(x => x.id === c.id).hidden = true; });
     toast(`Quitaste ${c.name}. Sus movimientos se conservan.`, 'Deshacer', () => change(d => { delete d.cats.find(x => x.id === c.id).hidden; }));
   } });
   b.innerHTML = X;
   return b;
 }
+const show = t => db.cats.filter(c => c.type === t && !c.hidden);
+// Campo del límite de una categoría, o de la meta si es de ahorro.
+const limitInput = (c, label, after) => h('input', { inputMode: 'decimal', value: c.limit ? plain(c.limit) : '', placeholder: 'S/', 'aria-label': label, onchange: e => {
+  const text = e.target.value.trim(), cents = text ? parseMoney(text) : null;
+  if (text && !cents) { e.target.value = c.limit ? plain(c.limit) : ''; return toast('Escribe un monto mayor que cero.'); }
+  // No se redibuja la lista, para no perder el foco al pasar al siguiente campo.
+  c.limit = cents; e.target.value = cents ? plain(cents) : '';
+  change(d => { const t = d.cats.find(x => x.id === c.id); if (t) t.limit = cents; }, { draw: false });
+  after();
+} });
+
+function renderSavings() {
+  const all = db.moves.filter(m => catType(m.type) === 'ahorro'), now = netSaved(all.filter(m => m.date.startsWith(today().slice(0, 7))));
+  $('savedTotal').textContent = money(netSaved(all));
+  $('savedMonth').textContent = now < 0 ? `Este mes retiraste ${money(-now)} más de lo que guardaste.` : `Este mes guardaste ${money(now)}.`;
+  $('withdraw').hidden = netSaved(all) <= 0;
+  $('goals').replaceChildren(...show('ahorro').map(c => {
+    const have = savedIn(c.id), fill = h('i', {}), bar = h('div', { className: 'bar sav' }, fill), text = h('small', {});
+    const paint = () => {
+      const pct = c.limit ? Math.max(0, Math.floor(have / c.limit * 100)) : 0;
+      bar.hidden = !c.limit;
+      fill.style.width = Math.min(100, pct) + '%';
+      text.textContent = !c.limit ? 'Sin meta' : have >= c.limit ? '✓ Llegaste a tu meta' : `Te faltan ${money(c.limit - have)} (${pct}% de tu meta)`;
+    };
+    paint();
+    return h('div', { className: 'cat' }, h('div', { className: 'line' }, h('span', {}, c.name), h('b', {}, money(have))), bar, text,
+      h('div', { className: 'lim' }, h('span', {}, 'Meta'), limitInput(c, `Meta de ${c.name}`, paint), removeBtn(c)));
+  }));
+  const last = all.sort(newest).slice(0, 20);
+  $('savedList').replaceChildren(last.length ? h('ul', {}, ...last.map(m => moveRow(m, parseDay(m.date).toLocaleDateString('es-PE', { day: 'numeric', month: 'short', year: 'numeric' }))))
+    : h('p', { className: 'empty' }, 'Todavía no has guardado nada. Toca Ahorrar para empezar.'));
+}
+
 function renderBudget() {
-  const show = t => db.cats.filter(c => c.type === t && !c.hidden);
   $('limits').replaceChildren(...show('egreso').map(c => h('div', { className: 'lim' }, h('span', {}, c.name),
-    h('input', { inputMode: 'decimal', value: c.limit ? plain(c.limit) : '', placeholder: 'S/', 'aria-label': `Límite mensual de ${c.name}`, onchange: e => {
-      const text = e.target.value.trim(), cents = text ? parseMoney(text) : null;
-      if (text && !cents) { e.target.value = c.limit ? plain(c.limit) : ''; return toast('Escribe un monto mayor que cero.'); }
-      // Solo se actualiza el total, para no perder el foco al pasar al siguiente campo.
-      c.limit = cents; e.target.value = cents ? plain(cents) : '';
-      change(d => { const t = d.cats.find(x => x.id === c.id); if (t) t.limit = cents; }, { draw: false });
-      limitTotal();
-    } }), removeBtn(c))));
+    limitInput(c, `Límite mensual de ${c.name}`, limitTotal), removeBtn(c))));
   $('inCats').replaceChildren(...show('ingreso').map(c => h('div', { className: 'lim nolimit' }, h('span', {}, c.name), removeBtn(c))));
   limitTotal();
 }
@@ -279,18 +336,21 @@ function renderSettings() {
 }
 
 /* ---------- Registrar ---------- */
-const formType = () => $('moveForm').elements.type.value;
+// El tipo que se guarda: 'retiro' se elige dentro de Ahorro.
+const formType = () => { const f = $('moveForm').elements; return f.type.value === 'ahorro' ? f.way.value : f.type.value; };
 function renderChips(selected) {
   const type = formType();
-  const cats = db.cats.filter(c => c.type === type && (!c.hidden || c.id === selected));
-  const recent = db.moves.filter(m => m.type === type).sort((a, b) => b.created - a.created)[0]?.cat;
+  const cats = db.cats.filter(c => c.type === catType(type) && (!c.hidden || c.id === selected));
+  const recent = db.moves.filter(m => catType(m.type) === catType(type)).sort((a, b) => b.created - a.created)[0]?.cat;
   const pick = [selected, recent].find(id => cats.some(c => c.id === id)) || cats[0]?.id;
   $('chips').replaceChildren(...cats.map(c => h('label', {}, h('input', { type: 'radio', name: 'cat', value: c.id, checked: c.id === pick }), h('span', {}, c.name))));
-  $('save').textContent = editing ? 'Guardar cambios' : `Guardar ${type}`;
+  $('way').hidden = catType(type) !== 'ahorro';
+  $('save').textContent = editing ? 'Guardar cambios' : type === 'retiro' ? 'Retirar de mis ahorros' : `Guardar ${type}`;
 }
 function openSheet(m = {}) {
   editing = m.id || null;
-  $('moveForm').elements.type.value = m.type || 'egreso';
+  $('moveForm').elements.type.value = catType(m.type || 'egreso');
+  $('moveForm').elements.way.value = m.type === 'retiro' ? 'retiro' : 'ahorro';
   $('amount').value = m.cents ? plain(m.cents) : '';
   $('amountErr').textContent = '';
   $('note').value = m.note || '';
@@ -301,7 +361,10 @@ function openSheet(m = {}) {
   if (!$('sheet').open) $('sheet').showModal();
   $('amount').focus();
 }
-$('moveForm').addEventListener('change', e => { if (e.target.name === 'type') renderChips(); });
+$('moveForm').addEventListener('change', e => { if (e.target.name === 'type') renderChips();
+  if (e.target.name === 'way') renderChips($('moveForm').elements.cat.value);
+  $('amountErr').textContent = '';
+});
 $('amount').addEventListener('input', () => { $('amountErr').textContent = ''; });
 $('moveForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -309,7 +372,11 @@ $('moveForm').addEventListener('submit', e => {
   if (!cents) { $('amountErr').textContent = 'Escribe un monto mayor que cero, por ejemplo 12.50.'; return $('amount').focus(); }
   if (!isDay($('date').value)) { $('amountErr').textContent = 'Elige una fecha.'; return $('date').focus(); }
   const f = $('moveForm').elements;
-  const m = { type: f.type.value, cents, cat: f.cat.value, note: $('note').value.trim(), date: $('date').value };
+  const m = { type: formType(), cents, cat: f.cat.value, note: $('note').value.trim(), date: $('date').value };
+  if (m.type === 'retiro') {
+    const have = netSaved(db.moves.filter(x => x.cat === m.cat && x.id !== editing));
+    if (cents > have) { $('amountErr').textContent = `Solo tienes ${money(Math.max(0, have))} en ${catName(m.cat)}.`; return $('amount').focus(); }
+  }
   const id = editing || uid(), isNew = !editing;
   month = m.date.slice(0, 7);
   $('sheet').close();
@@ -317,7 +384,8 @@ $('moveForm').addEventListener('submit', e => {
     const old = d.moves.find(x => x.id === id);
     if (old) Object.assign(old, m); else d.moves.push({ id, ...m, created: Date.now() });
   });
-  const text = `${isNew ? 'Registraste' : 'Actualizaste'} ${money(cents)} en ${catName(m.cat)}.`;
+  const verb = !isNew ? 'Actualizaste' : { ahorro: 'Ahorraste', retiro: 'Retiraste' }[m.type] || 'Registraste';
+  const text = `${verb} ${money(cents)} ${m.type === 'retiro' ? 'de' : 'en'} ${catName(m.cat)}.`;
   if (!saved) toast('No se pudo guardar en este dispositivo. Descarga una copia desde Ajustes.');
   else if (isNew) toast(text, 'Deshacer', () => change(d => { d.moves = d.moves.filter(x => x.id !== id); }));
   else toast(text);
@@ -392,16 +460,19 @@ $('restore').addEventListener('change', async e => {
 });
 
 /* ---------- Resto ---------- */
-$('catForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const name = $('catName').value.trim(), type = $('catType').value;
+function addCategory(input, type) {
+  const name = input.value.trim();
   if (!name) return;
   const same = db.cats.find(c => c.type === type && fold(c.name) === fold(name));
   if (same && !same.hidden) return toast('Ya tienes una categoría con ese nombre.');
   change(d => { if (same) delete d.cats.find(c => c.id === same.id).hidden; else d.cats.push({ id: uid(), name, type, limit: null }); });
-  $('catName').value = '';
+  input.value = '';
   toast(`Agregaste ${name}.`);
-});
+}
+$('catForm').addEventListener('submit', e => { e.preventDefault(); addCategory($('catName'), $('catType').value); });
+$('goalForm').addEventListener('submit', e => { e.preventDefault(); addCategory($('goalName'), 'ahorro'); });
+$('deposit').addEventListener('click', () => openSheet({ type: 'ahorro' }));
+$('withdraw').addEventListener('click', () => openSheet({ type: 'retiro' }));
 let toastTimer;
 function toast(text, action, fn) {
   const [span, btn] = $('toast').children;

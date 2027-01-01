@@ -74,6 +74,7 @@ export function start(app) {
       const remote = await pull(user.uid);
       if (auth.currentUser?.uid !== user.uid) return;
       app.receive(remote);
+      await push(user.uid);
       app.status({ state: 'ok', at: Date.now() });
     } catch (e) {
       console.warn('Sincronización:', e?.code || e);
