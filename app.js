@@ -162,7 +162,8 @@ const bridge = {
 function renderCloud() {
   const n = Object.keys(db.pending).length;
   $('cloudCard').hidden = !cloud;
-  $('linkWidget').hidden = !status.user;
+  $('linkWidget').hidden = $('linkApple').hidden = !status.user;
+  $('appleLinkStep').textContent = (status.user ? 'Vuelve aquí y toca' : 'Entra aquí con tu cuenta de Google y toca') + ' «Conectar widget». Se abrirá Scriptable para confirmar tu cuenta.';
   $('linkStep').textContent = status.user ? 'Vuelve aquí y toca «Conectar widget» para guardar en tu cuenta.' : 'Entra aquí con tu cuenta de Google y toca «Conectar widget».';
   $('localHint').hidden = Boolean(status.user);
   $('signIn').hidden = Boolean(status.user) || !status.ready;
@@ -838,6 +839,23 @@ $('linkWidget').addEventListener('click', () => {
   const base = location.origin + location.pathname, e = encodeURIComponent;
   location.href = `intent://conectar#Intent;scheme=mipresupuesto;package=pe.mipresupuesto.widget;S.k=${e(k.apiKey)};S.p=${e(k.projectId)};S.t=${e(k.token)};S.w=${e(base)};S.browser_fallback_url=${e(base + '?widget=falta#ajustes')};end`;
 });
+// En iPhone el widget es un script de Scriptable llamado Kipu (descargas/kipu-iphone.js), que pide confirmar la cuenta.
+$('linkApple').addEventListener('click', () => {
+  const k = cloud.widgetKey();
+  if (!k) return toast('Entra con tu cuenta de Google primero.');
+  const e = encodeURIComponent;
+  location.href = `scriptable:///run?scriptName=Kipu&k=${e(k.apiKey)}&p=${e(k.projectId)}&t=${e(k.token)}&w=${e(location.origin + location.pathname)}`;
+});
+let widgetCode = '';
+const loadWidgetCode = async () => { const r = await fetch('descargas/kipu-iphone.js', { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); widgetCode = await r.text(); };
+$('copyWidget').addEventListener('click', async () => {
+  try {
+    // Safari solo deja copiar justo después del toque, por eso el código ya debe estar descargado.
+    if (!widgetCode) { await loadWidgetCode(); return toast('El código ya está listo. Toca «Copiar código» otra vez.'); }
+    await navigator.clipboard.writeText(widgetCode);
+    toast('Código copiado. Ahora pégalo en Scriptable.');
+  } catch { toast('No se pudo copiar el código. Revisa tu internet e inténtalo de nuevo.'); }
+});
 $('backup').addEventListener('click', () => {
   change(d => { d.lastBackup = Date.now(); });
   download(`kipu-${today()}.json`, 'application/json', JSON.stringify({ moves: db.moves, cats: db.cats }, null, 1));
@@ -912,7 +930,9 @@ $('install').addEventListener('click', async () => {
 renderInstall();
 if (!isAndroid) {
   $('widgetSteps').hidden = true;
-  $('widgetText').textContent = 'El widget es para celulares Android. Abre esta página en tu celular para descargarlo.';
+  $('appleWidget').hidden = !isApple;
+  if (isApple) loadWidgetCode().catch(() => {});
+  else $('widgetText').textContent = 'El widget funciona en Android y en iPhone. Abre esta página en tu celular para ponerlo.';
 }
 
 render();

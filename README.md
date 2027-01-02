@@ -34,6 +34,12 @@ La app Kipú Widget (código aparte) agrega un widget que guarda directo en Fire
 
 El APK se descarga desde **Ajustes > Descargar widget** (`descargas/registro-rapido.apk`). Para publicar una versión nueva, reemplaza ese archivo por uno firmado con la misma llave.
 
+## Widget de iPhone
+
+`descargas/kipu-iphone.js` es un script para [Scriptable](https://scriptable.app), una app gratuita. Muestra el saldo y registra en la misma cuenta, igual que el de Android. La persona lo copia desde **Ajustes > Copiar código**, y el script debe llamarse `Kipu` para que funcione **Conectar widget**. La llave de la cuenta se guarda en el llavero del iPhone.
+
+Ese archivo se genera: incluye el ícono y el formulario. Si cambia, hay que volver a pegarlo en Scriptable.
+
 ## Enlaces de registro rápido
 
 | Parámetro | Ejemplo |
