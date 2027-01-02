@@ -85,6 +85,7 @@
 
   <section data-view="movimientos" hidden>
     <label class="search"><svg data-i="search"></svg><input type="search" id="q" placeholder="Buscar movimiento…" aria-label="Buscar movimientos por nota o categoría"></label>
+    <label class="dashed scan"><svg data-i="scan-text"></svg>Registrar desde una captura<input type="file" accept="image/*" multiple></label>
     <div class="pills" id="ftype" role="radiogroup" aria-label="Tipo de movimiento">
       <label><input type="radio" name="ftype" value="" checked><span>Todos</span></label>
       <label><input type="radio" name="ftype" value="egreso"><span>Egresos</span></label>
@@ -185,6 +186,7 @@
 <dialog id="sheet" aria-labelledby="sheetTitle">
   <form id="moveForm" novalidate>
     <div class="sheet-head"><h2 id="sheetTitle"></h2><button type="button" class="round" id="cancel" aria-label="Cerrar"><svg data-i="x"></svg></button></div>
+    <label class="dashed scan" id="scanHere"><svg data-i="scan-text"></svg>Registrar desde una captura<input type="file" accept="image/*" multiple></label>
     <div class="seg" role="radiogroup" aria-label="Tipo">
       <label><input type="radio" name="type" value="egreso"><span>Egreso</span></label>
       <label><input type="radio" name="type" value="ingreso"><span>Ingreso</span></label>
@@ -204,6 +206,16 @@
     <button class="btn primary" id="save"></button>
     <button type="button" class="btn danger" id="del">Eliminar</button>
   </form>
+</dialog>
+
+<dialog id="shotSheet" aria-labelledby="shotTitle">
+  <div class="sheet-head"><h2 id="shotTitle"></h2><button type="button" class="round" id="shotCancel" aria-label="Cerrar"><svg data-i="x"></svg></button></div>
+  <p class="hint" id="shotText" aria-live="polite"></p>
+  <div class="bar" id="shotBar"><i></i></div>
+  <label class="field" id="shotDayRow"><svg data-i="calendar-days"></svg><span>La captura es del día<input id="shotDay" type="date"></span></label>
+  <div id="shots"></div>
+  <div class="shot-end" id="shotEnd"><p class="err" id="shotErr" role="alert"></p><button class="btn primary" id="shotSave"></button></div>
+  <label class="btn scan" id="shotRetry">Elegir otra imagen<input type="file" accept="image/*" multiple></label>
 </dialog>
 
 <dialog id="limitSheet" aria-labelledby="limitTitle">

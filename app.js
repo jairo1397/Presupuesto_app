@@ -634,6 +634,7 @@ function openSheet(m = {}) {
   // Al mirar un mes pasado, la fecha propuesta sigue siendo hoy.
   $('date').value = m.date || today();
   $('del').hidden = !editing;
+  $('scanHere').hidden = Boolean(editing);
   $('sheetTitle').textContent = editing ? 'Editar transacción' : 'Nueva transacción';
   fitAmount($('amount'));
   renderChips(m.cat);
@@ -698,6 +699,128 @@ function openFromLink() {
   openSheet({ type, cents: parseMoney(p.get('monto') || ''), cat: cat?.id, note: (p.get('nota') || '').slice(0, 80) });
   history.replaceState(null, '', location.pathname + location.hash);
 }
+
+/* ---------- Registrar desde una captura (ver captura.js) ---------- */
+let shots = [], shotRun = 0, shotToday = null;
+const shotStamp = s => s.time ? new Date(`${s.date}T${s.time}`).getTime() : null;
+// Ya está si coincide monto, día y hora; sin hora, si coincide el nombre.
+const sameMove = (s, m) => m.cents === s.cents && m.date === s.date && (s.time ? m.created === shotStamp(s) : Boolean(s.name) && fold(m.note) === fold(s.name));
+const lastCat = s => [...db.moves].filter(m => m.type === s.type && s.name && fold(m.note) === fold(s.name) && show(s.type).some(c => c.id === m.cat)).sort(newest)[0]?.cat || null;
+const ready = s => s.on && s.cat && s.cents && isDay(s.date);
+
+function paintShotEnd() {
+  const n = shots.filter(s => s.on).length, left = shots.filter(s => s.on && !ready(s)).length;
+  $('shotSave').textContent = !n ? 'Nada por guardar' : n === 1 ? 'Guardar 1 movimiento' : `Guardar ${n} movimientos`;
+  $('shotSave').disabled = !n;
+  $('shotErr').textContent = left && $('shotErr').textContent ? shotMissing() : '';
+}
+const shotMissing = () => { const k = shots.filter(s => s.on && !ready(s)).length; return k === 1 ? 'Falta completar 1 movimiento.' : `Falta completar ${k} movimientos.`; };
+function shotCard(s, i) {
+  const box = h('article', { className: 'shot' }), name = 'shot' + i;
+  const sign = h('b'), title = h('b'), about = h('small'), flag = h('small', { className: 'flag' }), chips = h('div', { className: 'pills cats', role: 'radiogroup' });
+  const check = h('input', { type: 'checkbox', checked: s.on, onchange: e => { s.on = e.target.checked; s.paint(); paintShotEnd(); } });
+  const field = (text, input) => h('label', { className: 'field' }, h('span', {}, text, input));
+  const date = h('input', { type: 'date', value: s.date, onchange: e => { s.date = e.target.value; s.rel = undefined; s.check = false; recheck(); } });
+  const seg = h('div', { className: 'seg', role: 'radiogroup', 'aria-label': 'Tipo' }, ...['egreso', 'ingreso', 'ahorro'].map(t => h('label', {},
+    h('input', { type: 'radio', name: name + 't', value: t, checked: s.type === t, onchange: () => { s.type = t; s.cat = lastCat(s); drawChips(); s.paint(); paintShotEnd(); } }), h('span', {}, TYPES[t][0]))));
+  const recheck = () => { s.dup = db.moves.some(m => sameMove(s, m)); s.paint(); paintShotEnd(); };
+  function drawChips() {
+    chips.setAttribute('aria-label', `Categoría de ${s.name || 'este movimiento'}`);
+    chips.replaceChildren(...show(s.type).map(c => h('label', {}, h('input', { type: 'radio', name, value: c.id, checked: c.id === s.cat, onchange: () => {
+      s.cat = c.id;
+      // El mismo nombre suele ser la misma categoría: completa los que aún no la tienen.
+      for (const o of shots) if (o !== s && !o.cat && o.type === s.type && s.name && fold(o.name) === fold(s.name)) { o.cat = c.id; o.sync(); }
+      s.paint(); paintShotEnd();
+    } }), h('span', {}, icon(look(c.id).icon), c.name))));
+  }
+  s.sync = () => { chips.querySelectorAll('input').forEach(x => { x.checked = x.value === s.cat; }); date.value = s.date; recheck(); };
+  s.paint = () => {
+    title.textContent = s.name || 'Sin nombre';
+    sign.textContent = s.cents ? TYPES[s.type][1] + money(s.cents) : 'Sin monto';
+    sign.className = s.type === 'ingreso' ? 'in' : s.type === 'ahorro' ? 'sav' : '';
+    about.textContent = (isDay(s.date) ? parseDay(s.date).toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '') : 'Sin fecha') + (s.time ? ` • ${s.time}` : '');
+    flag.textContent = s.dup ? 'Ya lo registraste' : s.check ? 'Revisa el monto y la fecha' : '';
+    box.classList.toggle('off', !s.on);
+    box.classList.toggle('todo', s.on && !ready(s) && Boolean($('shotErr').textContent));
+    chips.hidden = more.hidden = !s.on;
+  };
+  const more = h('details', {}, h('summary', {}, 'Corregir datos'), seg,
+    field('Nombre', h('input', { value: s.name, maxLength: 80, autocomplete: 'off', oninput: e => { s.name = e.target.value.trim(); s.paint(); } })),
+    field('Monto', h('input', { value: s.cents ? plain(s.cents) : '', inputMode: 'decimal', autocomplete: 'off', oninput: e => { s.cents = parseMoney(e.target.value); s.check = false; recheck(); } })),
+    field('Fecha', date));
+  box.append(h('label', { className: 'shot-head' }, check, h('span', { className: 'what' }, title, about, flag), sign), chips, more);
+  drawChips();
+  s.paint();
+  return box;
+}
+function paintShots(state, text) {
+  $('shotTitle').textContent = { busy: 'Leyendo la captura', list: 'Elige las categorías', fail: 'No se pudo leer' }[state];
+  $('shotText').textContent = text;
+  $('shotBar').hidden = state !== 'busy';
+  $('shotEnd').hidden = state !== 'list';
+  $('shotRetry').hidden = state !== 'fail';
+  $('shotDayRow').hidden = state !== 'list' || !shots.some(s => s.rel !== undefined);
+  $('shots').replaceChildren(...(state === 'list' ? shots.map(shotCard) : []));
+}
+async function readShots(files) {
+  const run = ++shotRun;
+  shots = [];
+  $('shotErr').textContent = '';
+  if ($('sheet').open) $('sheet').close();
+  $('shotBar').firstElementChild.style.width = '4%';
+  paintShots('busy', 'La imagen se lee en tu celular y no se envía a ningún lado. La primera vez tarda un poco más.');
+  if (!$('shotSheet').open) $('shotSheet').showModal();
+  let found;
+  try {
+    const ocr = await import('./captura.js');
+    shotToday = ocr.captureDay(files[0], today());
+    found = await ocr.read(files, { today: today(), toCents: parseMoney, progress: p => { if (run === shotRun) $('shotBar').firstElementChild.style.width = `${4 + p * 96}%`; } });
+  } catch (e) {
+    console.warn('Captura:', e);
+    if (run === shotRun) paintShots('fail', navigator.onLine ? 'No pude abrir esa imagen. Prueba con otra captura.' : 'La primera vez necesitas internet para preparar el lector. Conéctate y vuelve a intentarlo.');
+    return;
+  }
+  if (run !== shotRun) return;
+  // Dos capturas seguidas suelen repetir algunos movimientos: se cuentan una vez. Dentro de una misma captura no se descarta nada.
+  found.forEach((list, k) => shots.push(...list.filter(s => !k || !s.time || !shots.some(o => o.from < k && o.time === s.time && o.date === s.date && o.cents === s.cents && fold(o.name) === fold(s.name))).map(s => ({ ...s, from: k }))));
+  if (!shots.length) return paintShots('fail', 'No encontré montos en esa imagen. Usa una captura donde se vean los montos con «S/», como la lista de movimientos de Yape.');
+  for (const s of shots) { s.dup = db.moves.some(m => sameMove(s, m)); s.on = !s.dup; s.cat = lastCat(s); }
+  $('shotDay').value = shotToday;
+  $('shotDay').max = today();
+  const dups = shots.filter(s => s.dup).length;
+  paintShots('list', `Encontré ${shots.length === 1 ? '1 movimiento' : `${shots.length} movimientos`}. Elige la categoría de cada uno y desmarca los que no quieras.`
+    + (dups ? ` ${dups === 1 ? 'Desmarqué 1 que ya habías' : `Desmarqué ${dups} que ya habías`} registrado.` : ''));
+  paintShotEnd();
+  $('shotSheet').scrollTop = 0;
+}
+document.querySelectorAll('.scan input').forEach(input => input.addEventListener('change', () => {
+  const files = [...input.files];
+  input.value = '';
+  if (files.length) readShots(files);
+}));
+// «Hoy» y «Ayer» dependen del día en que se tomó la captura.
+$('shotDay').addEventListener('change', e => {
+  if (!isDay(e.target.value)) return;
+  for (const s of shots) if (s.rel !== undefined) { const d = parseDay(e.target.value); d.setDate(d.getDate() - s.rel); s.date = isoDay(d); s.sync(); }
+});
+$('shotSave').addEventListener('click', () => {
+  if (shots.some(s => s.on && !ready(s))) {
+    $('shotErr').textContent = shotMissing();
+    shots.forEach(s => s.paint());
+    return $('shots').children[shots.findIndex(s => s.on && !ready(s))].scrollIntoView({ block: 'center' });
+  }
+  const now = Date.now(), moves = shots.filter(s => s.on).map((s, i) => ({ id: uid(), type: s.type, cents: s.cents, cat: s.cat, note: s.name, date: s.date, created: shotStamp(s) || now - i })), ids = new Set(moves.map(m => m.id));
+  month = picked = moves.map(m => m.date).sort().pop().slice(0, 7);
+  $('shotSheet').close();
+  const saved = change(d => { d.moves.push(...moves); });
+  const passed = overLimit(month).filter(c => moves.some(m => m.type === 'egreso' && m.cat === c.id));
+  if (!saved) return toast('No se pudo guardar en este dispositivo. Descarga una copia desde Ajustes.');
+  toast((moves.length === 1 ? 'Registraste 1 movimiento.' : `Registraste ${moves.length} movimientos.`) + (passed.length ? ` ⚠ Te pasaste del límite en ${passed.map(c => c.name).join(', ')}.` : ''),
+    'Deshacer', () => change(d => { d.moves = d.moves.filter(x => !ids.has(x.id)); }));
+  navigator.storage?.persist?.().catch(() => {});
+});
+$('shotCancel').addEventListener('click', () => $('shotSheet').close());
+$('shotSheet').addEventListener('close', () => { shotRun++; });
 
 /* ---------- Copias ---------- */
 function download(name, type, text) {
