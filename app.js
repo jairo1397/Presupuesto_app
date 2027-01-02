@@ -894,19 +894,20 @@ document.addEventListener('visibilitychange', () => {
   day = today(); render();
 });
 // Chrome avisa con beforeinstallprompt cuando puede instalar. Si no avisa, se explica cómo hacerlo desde el menú.
-const isAndroid = /Android/i.test(navigator.userAgent), isApple = /iPhone|iPad/i.test(navigator.userAgent);
+const isAndroid = /Android/i.test(navigator.userAgent), isApple = /iPhone|iPad/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let installEvent = null;
 function renderInstall(text) {
-  $('install').hidden = installed();
-  $('installText').textContent = text || (installed() ? 'Ya la estás usando como aplicación.' : 'Tendrá su propio ícono, se abrirá a pantalla completa y funcionará sin internet.');
+  // En iPhone ningún botón puede instalar: se muestran los pasos de Safari.
+  $('install').hidden = installed() || isApple;
+  $('appleSteps').hidden = installed() || !isApple;
+  $('installText').textContent = text || (installed() ? 'Ya la estás usando como aplicación.' : isApple ? 'En iPhone se instala desde Safari. Antes entra aquí con tu cuenta de Google: la app instalada no ve lo que guardaste solo en Safari.' : 'Tendrá su propio ícono, se abrirá a pantalla completa y funcionará sin internet.');
 }
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; });
 addEventListener('appinstalled', () => { installEvent = null; renderInstall('Listo. Busca el ícono de Kipú en tu celular.'); $('install').hidden = true; });
 $('install').addEventListener('click', async () => {
   if (installEvent) { const e = installEvent; installEvent = null; await e.prompt(); return; }
-  renderInstall(isApple ? 'En Safari, toca Compartir y luego «Agregar a inicio».'
-    : 'Abre el menú ⋮ de Chrome y toca «Agregar a la pantalla principal» o «Instalar app». Si no aparece, es posible que ya la tengas instalada.');
+  renderInstall('Abre el menú ⋮ de Chrome y toca «Agregar a la pantalla principal» o «Instalar app». Si no aparece, es posible que ya la tengas instalada.');
 });
 renderInstall();
 if (!isAndroid) {

@@ -168,3 +168,4 @@ dialog::backdrop{background:#050811c4}
 .cats{margin:8px -14px 0;padding:2px 14px;position:relative}.cats span{display:flex;align-items:center;gap:7px;padding:0 13px;border-radius:13px;font-size:.92rem}.cats svg{width:18px;height:18px}.cats :checked+span{background:var(--accent);border-color:#7d77f7}
 .shot details{margin:2px 0 -6px}.shot details .field{margin:10px 0 0;background:var(--card)}.shot details[open]{padding-bottom:12px}.shot .seg label{position:relative}
 .shot-end{position:sticky;bottom:calc(-18px - env(safe-area-inset-bottom));margin:0 -20px;padding:2px 20px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#121829 18px)}.btn:disabled{opacity:.5;cursor:default}
+.steps svg{width:18px;height:18px;vertical-align:-3px;color:var(--ink)}

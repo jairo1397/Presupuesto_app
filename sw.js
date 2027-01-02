@@ -1,5 +1,5 @@
 // Abre al instante desde la copia local y se actualiza en segundo plano.
-const CACHE = 'presupuesto-v10';
+const CACHE = 'presupuesto-v11';
 // El lector de capturas pesa unos 6 MB: se guarda aparte al usarlo por primera vez y no se vuelve a bajar en cada versión.
 const OCR = 'kipu-ocr-1';
 const FILES = ['./', 'app.css', 'app.js', 'captura.js', 'cloud.js', 'firebase-config.js',
